@@ -1,0 +1,17 @@
+{
+  "name": "corumviz-source",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch server.js",
+    "start": "tsx server.js"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "tsx": "^4.19.1"
+  }
+}

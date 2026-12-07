@@ -31,6 +31,27 @@ function formatClock(value) {
   return Number.isNaN(date.getTime()) ? "alınamadı" : new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
+function openNewsModal(index) {
+  const article = currentItems[index];
+  if (!article) return;
+
+  $("#modal-category").textContent = article.category || "Gündem";
+  $("#modal-date").textContent = `◷ ${formatDate(article.publishedAt)}`;
+  $("#modal-title").textContent = article.title || "";
+  $("#modal-summary").textContent = article.summary || "Bu haber için yayıncı tarafından ek özet paylaşılmamış. Detaylar için kaynak bağlantısını kullanabilirsiniz.";
+  $("#modal-monogram").textContent = (article.sourceName || "?").slice(0, 1);
+  $("#modal-source").textContent = article.sourceName || "Yerel Kaynak";
+  $("#modal-link").href = safeHref(article.url);
+
+  $("#news-modal").hidden = false;
+  document.body.style.overflow = "hidden";
+}
+
+function closeNewsModal() {
+  $("#news-modal").hidden = true;
+  document.body.style.overflow = "";
+}
+
 function renderNews(items) {
   const host = $("#news-content");
   if (!items.length) {
@@ -41,18 +62,18 @@ function renderNews(items) {
   $("#empty-state").hidden = true;
   host.hidden = false;
   const [featured, ...rest] = items;
-  const featuredUrl = escapeHtml(safeHref(featured.url));
+
   host.innerHTML = `<div class="news-layout">
     <article class="featured-story">
       <div class="featured-topline"><span class="story-category"><span></span>${escapeHtml(featured.category)}</span><span class="story-time">◷ ${escapeHtml(formatDate(featured.publishedAt))}</span></div>
-      <h3><a href="${featuredUrl}" target="_blank" rel="noopener noreferrer">${escapeHtml(featured.title)}<span aria-hidden="true"> ↗</span></a></h3>
+      <h3><a href="#haber-detay" data-news-index="0">${escapeHtml(featured.title)}</a></h3>
       ${featured.summary ? `<p>${escapeHtml(featured.summary)}</p>` : ""}
-      <div class="story-footer"><span class="source-byline"><span class="source-monogram">${escapeHtml((featured.sourceName || "?").slice(0, 1))}</span>${escapeHtml(featured.sourceName)}</span><a class="read-source" href="${featuredUrl}" target="_blank" rel="noopener noreferrer">Kaynağa git ↗</a></div>
+      <div class="story-footer"><span class="source-byline"><span class="source-monogram">${escapeHtml((featured.sourceName || "?").slice(0, 1))}</span>${escapeHtml(featured.sourceName)}</span><button type="button" class="read-source" data-news-index="0">Haberi oku →</button></div>
       <div class="feature-index">01</div>
     </article>
     <div class="story-list">${rest.length ? rest.map((article, index) => {
-      const href = escapeHtml(safeHref(article.url));
-      return `<article class="story-row"><div class="row-index">${String(index + 2).padStart(2, "0")}</div><div class="row-content"><div class="row-meta"><span>${escapeHtml(article.sourceName)}</span><i></i><span>${escapeHtml(article.category)}</span><i></i><span>${escapeHtml(formatDate(article.publishedAt))}</span></div><h3><a href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(article.title)} <span aria-hidden="true">↗</span></a></h3>${article.summary ? `<p>${escapeHtml(article.summary)}</p>` : ""}</div></article>`;
+      const itemIndex = index + 1;
+      return `<article class="story-row"><div class="row-index">${String(index + 2).padStart(2, "0")}</div><div class="row-content"><div class="row-meta"><span>${escapeHtml(article.sourceName)}</span><i></i><span>${escapeHtml(article.category)}</span><i></i><span>${escapeHtml(formatDate(article.publishedAt))}</span></div><h3><a href="#haber-detay" data-news-index="${itemIndex}">${escapeHtml(article.title)}</a></h3>${article.summary ? `<p>${escapeHtml(article.summary)}</p>` : ""}</div></article>`;
     }).join("") : `<div class="list-end-card">✓ <span>Akıştaki en güncel Çorum haberi yukarıda.</span></div>`}</div>
   </div>`;
 }
@@ -101,6 +122,20 @@ async function loadNews(force = false) {
     button.classList.remove("is-refreshing");
   }
 }
+
+$("#news-content").addEventListener("click", (event) => {
+  const trigger = event.target.closest("[data-news-index]");
+  if (!trigger) return;
+  event.preventDefault();
+  const idx = Number(trigger.getAttribute("data-news-index"));
+  if (!Number.isNaN(idx)) openNewsModal(idx);
+});
+
+$("#modal-close")?.addEventListener("click", closeNewsModal);
+$("#modal-backdrop")?.addEventListener("click", closeNewsModal);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("#news-modal").hidden) closeNewsModal();
+});
 
 $("#refresh-button").addEventListener("click", () => void loadNews(true));
 $("#retry-button").addEventListener("click", () => void loadNews(true));

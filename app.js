@@ -31,33 +31,53 @@ function formatClock(value) {
   return Number.isNaN(date.getTime()) ? "alınamadı" : new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
+window.closeNewsModal = function() {
+  const existing = document.getElementById("cv-dynamic-modal");
+  if (existing) existing.remove();
+  document.body.style.overflow = "";
+};
+
 window.openNewsModal = function(index) {
   const article = currentItems[index];
   if (!article) return false;
 
-  const modal = $("#news-modal");
-  if (!modal) return false;
+  window.closeNewsModal();
 
-  $("#modal-category").textContent = article.category || "Gündem";
-  $("#modal-date").textContent = `◷ ${formatDate(article.publishedAt)}`;
-  $("#modal-title").textContent = article.title || "";
-  $("#modal-summary").textContent = article.summary || "Bu haber için yayıncı tarafından ek özet paylaşılmamış. Detaylar için kaynak bağlantısını kullanabilirsiniz.";
-  $("#modal-monogram").textContent = (article.sourceName || "?").slice(0, 1);
-  $("#modal-source").textContent = article.sourceName || "Yerel Kaynak";
-  $("#modal-link").href = safeHref(article.url);
+  const overlay = document.createElement("div");
+  overlay.id = "cv-dynamic-modal";
+  overlay.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(15,34,28,0.78);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;";
 
-  modal.hidden = false;
-  modal.style.display = "flex";
+  const box = document.createElement("div");
+  box.style.cssText = "background:#fffefa;width:100%;max-width:640px;max-height:88vh;overflow-y:auto;border-radius:4px;border:1px solid #dce0d7;border-top:4px solid #d98c42;padding:28px;box-shadow:0 24px 48px rgba(0,0,0,0.3);font-family:inherit;color:#1e2a27;position:relative;";
+
+  const summaryText = article.summary || "Bu haber için yayıncı tarafından ek özet paylaşılmamış. Haberin tam metnini okumak için aşağıdaki kaynak butonunu kullanabilirsiniz.";
+
+  box.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #dce0d7;">
+      <div style="display:flex;align-items:center;gap:10px;font-size:11px;font-weight:800;color:#244c45;">
+        <span style="background:#e8ebe2;padding:4px 8px;border-radius:2px;">${escapeHtml(article.category || "Gündem")}</span>
+        <span style="color:#71807a;font-weight:500;">◷ ${escapeHtml(formatDate(article.publishedAt))}</span>
+      </div>
+      <button type="button" onclick="window.closeNewsModal()" style="width:32px;height:32px;background:#f4f3ec;border:1px solid #dce0d7;border-radius:2px;font-weight:800;color:#244c45;cursor:pointer;">✕</button>
+    </div>
+    <div style="padding:20px 0;">
+      <h2 style="margin:0 0 14px;color:#244c45;font-size:22px;line-height:1.35;font-weight:800;">${escapeHtml(article.title)}</h2>
+      <p style="margin:0;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(summaryText)}</p>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:16px;border-top:1px solid #dce0d7;">
+      <span style="font-size:12px;font-weight:800;color:#244c45;">Kaynak: ${escapeHtml(article.sourceName || "Yerel Kaynak")}</span>
+      <a href="${escapeHtml(safeHref(article.url))}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:6px;padding:10px 16px;background:#244c45;color:#fffefa;font-size:11px;font-weight:800;border-radius:2px;text-decoration:none;">Orijinal kaynakta tamamını oku ↗</a>
+    </div>
+  `;
+
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) window.closeNewsModal();
+  });
+
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
   document.body.style.overflow = "hidden";
   return false;
-};
-
-window.closeNewsModal = function() {
-  const modal = $("#news-modal");
-  if (!modal) return;
-  modal.hidden = true;
-  modal.style.display = "none";
-  document.body.style.overflow = "";
 };
 
 function renderNews(items) {
@@ -74,14 +94,14 @@ function renderNews(items) {
   host.innerHTML = `<div class="news-layout">
     <article class="featured-story">
       <div class="featured-topline"><span class="story-category"><span></span>${escapeHtml(featured.category)}</span><span class="story-time">◷ ${escapeHtml(formatDate(featured.publishedAt))}</span></div>
-      <h3><a href="javascript:void(0)" onclick="return openNewsModal(0)">${escapeHtml(featured.title)}</a></h3>
+      <h3><a href="javascript:void(0)" onclick="return window.openNewsModal(0)">${escapeHtml(featured.title)}</a></h3>
       ${featured.summary ? `<p>${escapeHtml(featured.summary)}</p>` : ""}
-      <div class="story-footer"><span class="source-byline"><span class="source-monogram">${escapeHtml((featured.sourceName || "?").slice(0, 1))}</span>${escapeHtml(featured.sourceName)}</span><button type="button" class="read-source" onclick="openNewsModal(0)">Haberi oku →</button></div>
+      <div class="story-footer"><span class="source-byline"><span class="source-monogram">${escapeHtml((featured.sourceName || "?").slice(0, 1))}</span>${escapeHtml(featured.sourceName)}</span><button type="button" class="read-source" onclick="window.openNewsModal(0)">Haberi oku →</button></div>
       <div class="feature-index">01</div>
     </article>
     <div class="story-list">${rest.length ? rest.map((article, index) => {
       const itemIndex = index + 1;
-      return `<article class="story-row"><div class="row-index">${String(index + 2).padStart(2, "0")}</div><div class="row-content"><div class="row-meta"><span>${escapeHtml(article.sourceName)}</span><i></i><span>${escapeHtml(article.category)}</span><i></i><span>${escapeHtml(formatDate(article.publishedAt))}</span></div><h3><a href="javascript:void(0)" onclick="return openNewsModal(${itemIndex})">${escapeHtml(article.title)}</a></h3>${article.summary ? `<p>${escapeHtml(article.summary)}</p>` : ""}</div></article>`;
+      return `<article class="story-row"><div class="row-index">${String(index + 2).padStart(2, "0")}</div><div class="row-content"><div class="row-meta"><span>${escapeHtml(article.sourceName)}</span><i></i><span>${escapeHtml(article.category)}</span><i></i><span>${escapeHtml(formatDate(article.publishedAt))}</span></div><h3><a href="javascript:void(0)" onclick="return window.openNewsModal(${itemIndex})">${escapeHtml(article.title)}</a></h3>${article.summary ? `<p>${escapeHtml(article.summary)}</p>` : ""}</div></article>`;
     }).join("") : `<div class="list-end-card">✓ <span>Akıştaki en güncel Çorum haberi yukarıda.</span></div>`}</div>
   </div>`;
 }
@@ -131,13 +151,8 @@ async function loadNews(force = false) {
   }
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  $("#modal-close")?.addEventListener("click", closeNewsModal);
-  $("#modal-backdrop")?.addEventListener("click", closeNewsModal);
-});
-
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeNewsModal();
+  if (event.key === "Escape") window.closeNewsModal();
 });
 
 $("#refresh-button").addEventListener("click", () => void loadNews(true));

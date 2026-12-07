@@ -31,9 +31,12 @@ function formatClock(value) {
   return Number.isNaN(date.getTime()) ? "alınamadı" : new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
-function openNewsModal(index) {
+window.openNewsModal = function(index) {
   const article = currentItems[index];
-  if (!article) return;
+  if (!article) return false;
+
+  const modal = $("#news-modal");
+  if (!modal) return false;
 
   $("#modal-category").textContent = article.category || "Gündem";
   $("#modal-date").textContent = `◷ ${formatDate(article.publishedAt)}`;
@@ -43,14 +46,19 @@ function openNewsModal(index) {
   $("#modal-source").textContent = article.sourceName || "Yerel Kaynak";
   $("#modal-link").href = safeHref(article.url);
 
-  $("#news-modal").hidden = false;
+  modal.hidden = false;
+  modal.style.display = "flex";
   document.body.style.overflow = "hidden";
-}
+  return false;
+};
 
-function closeNewsModal() {
-  $("#news-modal").hidden = true;
+window.closeNewsModal = function() {
+  const modal = $("#news-modal");
+  if (!modal) return;
+  modal.hidden = true;
+  modal.style.display = "none";
   document.body.style.overflow = "";
-}
+};
 
 function renderNews(items) {
   const host = $("#news-content");
@@ -66,14 +74,14 @@ function renderNews(items) {
   host.innerHTML = `<div class="news-layout">
     <article class="featured-story">
       <div class="featured-topline"><span class="story-category"><span></span>${escapeHtml(featured.category)}</span><span class="story-time">◷ ${escapeHtml(formatDate(featured.publishedAt))}</span></div>
-      <h3><a href="#haber-detay" data-news-index="0">${escapeHtml(featured.title)}</a></h3>
+      <h3><a href="javascript:void(0)" onclick="return openNewsModal(0)">${escapeHtml(featured.title)}</a></h3>
       ${featured.summary ? `<p>${escapeHtml(featured.summary)}</p>` : ""}
-      <div class="story-footer"><span class="source-byline"><span class="source-monogram">${escapeHtml((featured.sourceName || "?").slice(0, 1))}</span>${escapeHtml(featured.sourceName)}</span><button type="button" class="read-source" data-news-index="0">Haberi oku →</button></div>
+      <div class="story-footer"><span class="source-byline"><span class="source-monogram">${escapeHtml((featured.sourceName || "?").slice(0, 1))}</span>${escapeHtml(featured.sourceName)}</span><button type="button" class="read-source" onclick="openNewsModal(0)">Haberi oku →</button></div>
       <div class="feature-index">01</div>
     </article>
     <div class="story-list">${rest.length ? rest.map((article, index) => {
       const itemIndex = index + 1;
-      return `<article class="story-row"><div class="row-index">${String(index + 2).padStart(2, "0")}</div><div class="row-content"><div class="row-meta"><span>${escapeHtml(article.sourceName)}</span><i></i><span>${escapeHtml(article.category)}</span><i></i><span>${escapeHtml(formatDate(article.publishedAt))}</span></div><h3><a href="#haber-detay" data-news-index="${itemIndex}">${escapeHtml(article.title)}</a></h3>${article.summary ? `<p>${escapeHtml(article.summary)}</p>` : ""}</div></article>`;
+      return `<article class="story-row"><div class="row-index">${String(index + 2).padStart(2, "0")}</div><div class="row-content"><div class="row-meta"><span>${escapeHtml(article.sourceName)}</span><i></i><span>${escapeHtml(article.category)}</span><i></i><span>${escapeHtml(formatDate(article.publishedAt))}</span></div><h3><a href="javascript:void(0)" onclick="return openNewsModal(${itemIndex})">${escapeHtml(article.title)}</a></h3>${article.summary ? `<p>${escapeHtml(article.summary)}</p>` : ""}</div></article>`;
     }).join("") : `<div class="list-end-card">✓ <span>Akıştaki en güncel Çorum haberi yukarıda.</span></div>`}</div>
   </div>`;
 }
@@ -123,18 +131,13 @@ async function loadNews(force = false) {
   }
 }
 
-$("#news-content").addEventListener("click", (event) => {
-  const trigger = event.target.closest("[data-news-index]");
-  if (!trigger) return;
-  event.preventDefault();
-  const idx = Number(trigger.getAttribute("data-news-index"));
-  if (!Number.isNaN(idx)) openNewsModal(idx);
+document.addEventListener("DOMContentLoaded", () => {
+  $("#modal-close")?.addEventListener("click", closeNewsModal);
+  $("#modal-backdrop")?.addEventListener("click", closeNewsModal);
 });
 
-$("#modal-close")?.addEventListener("click", closeNewsModal);
-$("#modal-backdrop")?.addEventListener("click", closeNewsModal);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !$("#news-modal").hidden) closeNewsModal();
+  if (event.key === "Escape") closeNewsModal();
 });
 
 $("#refresh-button").addEventListener("click", () => void loadNews(true));

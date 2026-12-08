@@ -15,28 +15,26 @@ let currentItems = [];
 let refreshTimer = null;
 let countdownTimer = null;
 
-function resolveGridContainer() {
-  const exact = document.getElementById("newsGrid");
-  if (exact) return exact;
-
-  const matched =
+function getGrid() {
+  const existing =
+    document.getElementById("newsGrid") ||
     document.querySelector("[data-news-grid]") ||
     document.querySelector(".news-grid") ||
     document.querySelector(".cards-grid") ||
     document.querySelector(".news-list");
-  if (matched) return matched;
+  if (existing) return existing;
 
   const host = document.querySelector("main") || document.body;
-  const created = document.createElement("div");
-  created.id = "newsGrid";
-  created.className = "news-grid";
-  host.appendChild(created);
-  return created;
+  const grid = document.createElement("div");
+  grid.id = "newsGrid";
+  grid.className = "news-grid";
+  host.appendChild(grid);
+  return grid;
 }
 
 const el = {
   get grid() {
-    return resolveGridContainer();
+    return getGrid();
   },
   categoryBar: document.getElementById("categoryBar"),
   sourceSelect: document.getElementById("sourceSelect"),
@@ -92,7 +90,7 @@ function formatRelative(iso) {
   const min = Math.floor(diffSec / 60);
   if (min < 60) return `${min} dk önce güncellendi`;
   const hr = Math.floor(min / 60);
-  return `${hr} sa${min % 60} dk önce güncellendi`;
+  return `${hr} sa ${min % 60} dk önce güncellendi`;
 }
 
 function updateCountdown() {
@@ -106,7 +104,24 @@ function updateCountdown() {
   const totalSec = Math.ceil(remainingMs / 1000);
   const min = Math.floor(totalSec / 60);
   const sec = totalSec % 60;
-  el.nextRefreshText.textContent = `Sonraki kontrol: ${min}:${String(sec).padStart(2, "0")}`; }  function normalizeText(value) { return String(value ?? "") .toLocaleLowerCase("tr-TR") .replace(/[ıİ]/g, "i") .normalize("NFD") .replace(/[\u0300-\u036f]/g, ""); }  function filteredItems() { const q = normalizeText(state.query.trim()); return state.items.filter((item) => { if (state.category !== "all" && item.category !== state.category) return false; if (state.sourceId !== "all" && item.sourceId !== state.sourceId) return false; if (!q) return true; const hay = normalizeText(`${item.title} ${item.summary}${item.category}`);
+  el.nextRefreshText.textContent = `Sonraki kontrol: ${min}:${String(sec).padStart(2, "0")}`;
+}
+
+function normalizeText(value) {
+  return String(value ?? "")
+    .toLocaleLowerCase("tr-TR")
+    .replace(/[ıİ]/g, "i")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function filteredItems() {
+  const q = normalizeText(state.query.trim());
+  return state.items.filter((item) => {
+    if (state.category !== "all" && item.category !== state.category) return false;
+    if (state.sourceId !== "all" && item.sourceId !== state.sourceId) return false;
+    if (!q) return true;
+    const hay = normalizeText(`${item.title} ${item.summary} ${item.category}`);
     return hay.includes(q);
   });
 }
@@ -204,7 +219,8 @@ function renderGrid() {
     grid.innerHTML = `
       <div class="empty-state">
         <h3>Gösterilecek haber yok</h3>
-        <p>${emptyMsg}</p>${(state.category !== "all" || state.sourceId !== "all" || state.query)
+        <p>${emptyMsg}</p>
+        ${(state.category !== "all" || state.sourceId !== "all" || state.query)
           ? '<button type="button" class="btn btn-primary" id="resetFiltersBtn">Filtreleri temizle</button>'
           : ""}
       </div>
@@ -293,61 +309,4 @@ async function loadNews({ force = false, silent = false } = {}) {
     const endpoint = force ? "/api/news?refresh=1" : "/api/news";
     const response = await fetch(endpoint, { cache: "no-store" });
     const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.error || `Sunucu hatası (${response.status})`);
-    }
-    state.items = Array.isArray(data.items) ? data.items : [];
-    state.sources = Array.isArray(data.sources) ? data.sources : [];
-    state.updatedAt = data.updatedAt ?? null;
-    if (typeof data.refreshIntervalMs === "number" && data.refreshIntervalMs > 0) {
-      state.refreshIntervalMs = data.refreshIntervalMs;
-    }
-    state.error = "";
-  } catch (err) {
-    state.error = err instanceof Error ? err.message : "Haberler alınamadı.";
-  } finally {
-    state.loading = false;
-    state.refreshing = false;
-    renderAll();
-    scheduleNextPoll();
-  }
-}
-
-window.closeNewsModal = function() {
-  const modal = document.getElementById("cv-dynamic-modal");
-  if (modal) modal.remove();
-  document.body.style.overflow = "";
-};
-
-window.openNewsModal = function(index) {
-  const article = currentItems[index];
-  if (!article) return false;
-
-  window.closeNewsModal();
-
-  const overlay = document.createElement("div");
-  overlay.id = "cv-dynamic-modal";
-  overlay.style.cssText =
-    "position:fixed;inset:0;width:100vw;height:100vh;background:#fffefa;z-index:999999;display:flex;flex-direction:column;box-sizing:border-box;font-family:inherit;color:#1e2a27;";
-
-  const topBar = document.createElement("div");
-  topBar.style.cssText =
-    "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 24px;border-bottom:1px solid #dce0d7;border-top:4px solid #d98c42;background:#f4f3ec;flex-shrink:0;";
-  topBar.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;font-weight:800;color:#244c45;">
-      <span style="background:#e8ebe2;padding:4px 10px;border-radius:2px;">${escapeHtml(article.category || "Gündem")}</span>
-      <span style="color:#71807a;font-weight:500;">◷ ${escapeHtml(formatDate(article.publishedAt))}</span>
-    </div>
-    <button type="button" onclick="window.closeNewsModal()" style="padding:8px 14px;background:#244c45;color:#fffefa;border:none;border-radius:2px;font-weight:800;font-size:12px;cursor:pointer;">✕ Kapat</button>
-  `;
-
-  const scrollArea = document.createElement("div");
-  scrollArea.style.cssText = "flex:1;overflow-y:auto;padding:28px 24px 48px;";
-
-  const inner = document.createElement("div");
-  inner.style.cssText = "max-width:920px;margin:0 auto;";
-
-  const fallbackSummary = article.summary || "";
-
-  inner.innerHTML = `
-    <h1 style="margin:0 0 20px;color:#244c45;font-size:28px;line-
+    if

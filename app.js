@@ -48,9 +48,9 @@ window.openNewsModal = function(index) {
   overlay.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(15,34,28,0.78);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;";
 
   const box = document.createElement("div");
-  box.style.cssText = "background:#fffefa;width:100%;max-width:640px;max-height:88vh;overflow-y:auto;border-radius:4px;border:1px solid #dce0d7;border-top:4px solid #d98c42;padding:28px;box-shadow:0 24px 48px rgba(0,0,0,0.3);font-family:inherit;color:#1e2a27;position:relative;";
+  box.style.cssText = "background:#fffefa;width:100%;max-width:680px;max-height:88vh;overflow-y:auto;border-radius:4px;border:1px solid #dce0d7;border-top:4px solid #d98c42;padding:28px;box-shadow:0 24px 48px rgba(0,0,0,0.3);font-family:inherit;color:#1e2a27;position:relative;";
 
-  const summaryText = article.summary || "Bu haber için yayıncı tarafından ek özet paylaşılmamış. Haberin tam metnini okumak için aşağıdaki kaynak butonunu kullanabilirsiniz.";
+  const fallbackSummary = article.summary || "Bu haber için ek metin bulunamadı.";
 
   box.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #dce0d7;">
@@ -62,7 +62,7 @@ window.openNewsModal = function(index) {
     </div>
     <div style="padding:20px 0;">
       <h2 style="margin:0 0 14px;color:#244c45;font-size:22px;line-height:1.35;font-weight:800;">${escapeHtml(article.title)}</h2>
-      <p style="margin:0;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(summaryText)}</p>
+      <div id="cv-article-body"></div>
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:16px;border-top:1px solid #dce0d7;">
       <span style="font-size:12px;font-weight:800;color:#244c45;">Kaynak: ${escapeHtml(article.sourceName || "Yerel Kaynak")}</span>
@@ -77,6 +77,44 @@ window.openNewsModal = function(index) {
   overlay.appendChild(box);
   document.body.appendChild(overlay);
   document.body.style.overflow = "hidden";
+
+  if (article.url) {
+    fetch(`/api/article?url=${encodeURIComponent(article.url)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("API yanıt vermedi"))))
+      .then((data) => {
+        const bodyEl = document.getElementById("cv-article-body");
+        if (!bodyEl || document.getElementById("cv-dynamic-modal") !== overlay) return;
+
+        const imagesHtml = Array.isArray(data.images)
+          ? data.images
+              .map((src) => {
+                const safeSrc = safeHref(src);
+                if (safeSrc === "#") return "";
+                return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(article.title)}" referrerpolicy="no-referrer" style="max-width:100%;height:auto;max-height:360px;object-fit:contain;border-radius:3px;margin:0 auto 14px;display:block;background:#f4f3ec;" onerror="this.style.display='none'" />`;
+              })
+              .join("")
+          : "";
+
+        const paragraphsHtml = Array.isArray(data.paragraphs) && data.paragraphs.length
+          ? data.paragraphs
+              .map((p) => `<p style="margin:0 0 12px;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(p)}</p>`)
+              .join("")
+          : `<p style="margin:0;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(fallbackSummary)}</p>`;
+
+        bodyEl.innerHTML = imagesHtml + paragraphsHtml;
+      })
+      .catch(() => {
+        const bodyEl = document.getElementById("cv-article-body");
+        if (!bodyEl || document.getElementById("cv-dynamic-modal") !== overlay) return;
+        bodyEl.innerHTML = `<p style="margin:0;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(fallbackSummary)}</p>`;
+      });
+  } else {
+    const bodyEl = document.getElementById("cv-article-body");
+    if (bodyEl) {
+      bodyEl.innerHTML = `<p style="margin:0;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(fallbackSummary)}</p>`;
+    }
+  }
+
   return false;
 };
 

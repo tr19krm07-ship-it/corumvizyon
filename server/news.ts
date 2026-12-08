@@ -408,6 +408,12 @@ export async function getArticleContent(rawUrl: string): Promise<ArticleDetail> 
     }
   }
 
+  const blockedImageUrls = new Set([
+    "https://www.corumtime.com/uploads/2026.03/901eab25-7c5d-47b7-ab38-435b4f69b280.jpg",
+    "https://www.corumtime.com/uploads/2026.03/dcc2bc17-091d-48d4-af2d-6d0309a58a6e.jpg",
+    "https://www.corumtime.com/uploads/2026.03/74688e8f-5c37-47ea-b7db-3fc25403b173.jpg",
+  ]);
+
   const adWords = [
     "logo", "icon", "avatar", "sprite", "pixel", "1x1", "reklam", "banner",
     "sponsor", "advert", "ad-", "/ads/", "_ads", "popup", "pop-up", "gif",
@@ -417,6 +423,7 @@ export async function getArticleContent(rawUrl: string): Promise<ArticleDetail> 
   ];
 
   const isAdImage = (urlStr: string, tagStr = ""): boolean => {
+    if (blockedImageUrls.has(urlStr)) return true;
     const combined = `${urlStr} ${tagStr}`.toLowerCase();
     if (combined.endsWith(".svg") || combined.endsWith(".gif")) return true;
     return adWords.some((word) => combined.includes(word));

@@ -1,39 +1,313 @@
-const REFRESH_MS = 5 * 60 * 1000;
-const $ = (selector) => document.querySelector(selector);
+const state = {
+  items: [],
+  sources: [],
+  category: "all",
+  sourceId: "all",
+  query: "",
+  updatedAt: null,
+  refreshIntervalMs: 300000,
+  loading: false,
+  refreshing: false,
+  error: "",
+};
+
 let currentItems = [];
-let refreshing = false;
+let refreshTimer = null;
+let countdownTimer = null;
+
+const el = {
+  grid: document.getElementById("newsGrid"),
+  categoryBar: document.getElementById("categoryBar"),
+  sourceSelect: document.getElementById("sourceSelect"),
+  searchInput: document.getElementById("searchInput"),
+  clearSearch: document.getElementById("clearSearch"),
+  refreshBtn: document.getElementById("refreshBtn"),
+  statusText: document.getElementById("statusText"),
+  updatedText: document.getElementById("updatedText"),
+  nextRefreshText: document.getElementById("nextRefreshText"),
+  countPill: document.getElementById("countPill"),
+  sourcesPill: document.getElementById("sourcesPill"),
+  sourceDrawer: document.getElementById("sourceDrawer"),
+  sourceStatusList: document.getElementById("sourceStatusList"),
+  toggleSourcesBtn: document.getElementById("toggleSourcesBtn"),
+  closeDrawerBtn: document.getElementById("closeDrawerBtn"),
+};
 
 function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[char]);
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
-function safeHref(value) {
+function safeHref(url) {
   try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : "#";
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : "#";
   } catch {
     return "#";
   }
 }
 
-function formatDate(value) {
-  if (!value) return "Tarih belirtilmemiş";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Tarih belirtilmemiş";
-  return new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(date);
+function formatDate(iso) {
+  if (!iso) return "Saat bilgisi yok";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Saat bilgisi yok";
+  return new Intl.DateTimeFormat("tr-TR", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
 }
 
-function formatClock(value) {
-  if (!value) return "bekleniyor";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "alınamadı" : new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" }).format(date);
+function formatRelative(iso) {
+  if (!iso) return "Henüz güncellenmedi";
+  const diffSec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 15) return "Az önce güncellendi";
+  if (diffSec < 60) return `${diffSec} sn önce güncellendi`;
+  const min = Math.floor(diffSec / 60);
+  if (min < 60) return `${min} dk önce güncellendi`;
+  const hr = Math.floor(min / 60);
+  return `${hr} sa ${min % 60} dk önce güncellendi`;
+}
+
+function updateCountdown() {
+  if (!el.nextRefreshText) return;
+  if (!state.updatedAt) {
+    el.nextRefreshText.textContent = "Otomatik kontrol: 5 dk";
+    return;
+  }
+  const elapsed = Date.now() - new Date(state.updatedAt).getTime();
+  const remainingMs = Math.max(0, state.refreshIntervalMs - elapsed);
+  const totalSec = Math.ceil(remainingMs / 1000);
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  el.nextRefreshText.textContent = `Sonraki kontrol: ${min}:${String(sec).padStart(2, "0")}`;
+}
+
+function normalizeText(value) {
+  return String(value ?? "")
+    .toLocaleLowerCase("tr-TR")
+    .replace(/[ıİ]/g, "i")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function filteredItems() {
+  const q = normalizeText(state.query.trim());
+  return state.items.filter((item) => {
+    if (state.category !== "all" && item.category !== state.category) return false;
+    if (state.sourceId !== "all" && item.sourceId !== state.sourceId) return false;
+    if (!q) return true;
+    const hay = normalizeText(`${item.title} ${item.summary} ${item.category}`);
+    return hay.includes(q);
+  });
+}
+
+function renderCategories() {
+  if (!el.categoryBar) return;
+  const counts = new Map();
+  for (const item of state.items) {
+    if (state.sourceId !== "all" && item.sourceId !== state.sourceId) continue;
+    counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+  }
+  const totalForSource = state.sourceId === "all"
+    ? state.items.length
+    : state.items.filter((i) => i.sourceId === state.sourceId).length;
+
+  const categories = ["all", "Gündem", "Ekonomi", "Spor", "Asayiş", "Eğitim", "Sağlık", "Kültür", "Çevre"];
+  el.categoryBar.innerHTML = categories
+    .map((cat) => {
+      const active = state.category === cat;
+      const count = cat === "all" ? totalForSource : (counts.get(cat) ?? 0);
+      const label = cat === "all" ? "Tümü" : cat;
+      return `<button type="button" class="cat-btn${active ? " active" : ""}" data-category="${escapeHtml(cat)}">${escapeHtml(label)} <span class="cat-count">${count}</span></button>`;
+    })
+    .join("");
+}
+
+function renderSources() {
+  if (!el.sourceSelect) return;
+  const current = state.sourceId;
+  const options = ['<option value="all">Tüm yayınlar</option>'];
+  for (const src of state.sources) {
+    const selected = src.sourceId === current ? " selected" : "";
+    options.push(`<option value="${escapeHtml(src.sourceId)}"${selected}>${escapeHtml(src.sourceName)}</option>`);
+  }
+  el.sourceSelect.innerHTML = options.join("");
+
+  const okCount = state.sources.filter((s) => s.ok).length;
+  if (el.sourcesPill) {
+    el.sourcesPill.textContent = state.sources.length
+      ? `${okCount}/${state.sources.length} akış aktif`
+      : "Akışlar kontrol ediliyor";
+  }
+
+  if (el.sourceStatusList) {
+    el.sourceStatusList.innerHTML = state.sources
+      .map((s) => {
+        const cls = s.ok ? (s.stale ? "warn" : "ok") : "err";
+        const badge = s.ok ? (s.stale ? "Önbellek" : "Aktif") : "Hata";
+        return `
+          <div class="source-row">
+            <div>
+              <div class="source-name">${escapeHtml(s.sourceName)} <span class="source-feed">· ${escapeHtml(s.feedName)}</span></div>
+              <div class="source-msg">${escapeHtml(s.message)}</div>
+            </div>
+            <span class="badge ${cls}">${badge}</span>
+          </div>
+        `;
+      })
+      .join("");
+  }
+}
+
+function renderGrid() {
+  if (!el.grid) return;
+  const items = filteredItems();
+  currentItems = items;
+
+  if (el.countPill) {
+    el.countPill.textContent = `${items.length} haber`;
+  }
+
+  if (state.loading && !state.items.length) {
+    el.grid.innerHTML = Array.from({ length: 6 }, () => `
+      <article class="card skeleton">
+        <div class="sk-line w-35"></div>
+        <div class="sk-line w-90"></div>
+        <div class="sk-line w-75"></div>
+        <div class="sk-line w-100"></div>
+      </article>
+    `).join("");
+    return;
+  }
+
+  if (!items.length) {
+    const emptyMsg = state.error
+      ? escapeHtml(state.error)
+      : state.items.length
+        ? "Seçili filtre veya arama terimiyle eşleşen haber bulunamadı."
+        : "Şu an gösterilecek güncel haber kaydı bulunmuyor.";
+    el.grid.innerHTML = `
+      <div class="empty-state">
+        <h3>Gösterilecek haber yok</h3>
+        <p>${emptyMsg}</p>
+        ${(state.category !== "all" || state.sourceId !== "all" || state.query)
+          ? '<button type="button" class="btn btn-primary" id="resetFiltersBtn">Filtreleri temizle</button>'
+          : ""}
+      </div>
+    `;
+    document.getElementById("resetFiltersBtn")?.addEventListener("click", () => {
+      state.category = "all";
+      state.sourceId = "all";
+      state.query = "";
+      if (el.searchInput) el.searchInput.value = "";
+      if (el.sourceSelect) el.sourceSelect.value = "all";
+      renderAll();
+    });
+    return;
+  }
+
+  el.grid.innerHTML = items
+    .map((item, idx) => {
+      const href = safeHref(item.url);
+      return `
+        <article class="card">
+          <div class="card-meta">
+            <span class="cat-tag">${escapeHtml(item.category)}</span>
+            <span class="time-tag" title="${escapeHtml(item.publishedAt ?? "")}">${escapeHtml(formatDate(item.publishedAt))}</span>
+          </div>
+          <h2 class="card-title">
+            <a href="${escapeHtml(href)}" onclick="return window.openNewsModal(${idx})">${escapeHtml(item.title)}</a>
+          </h2>
+          ${item.summary ? `<p class="card-summary">${escapeHtml(item.summary)}</p>` : ""}
+          <div class="card-footer">
+            <a class="read-link" href="${escapeHtml(href)}" onclick="return window.openNewsModal(${idx})">Haberi oku <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function renderStatus() {
+  if (el.statusText) {
+    if (state.refreshing) {
+      el.statusText.textContent = "Haberler yenileniyor...";
+    } else if (state.error && !state.items.length) {
+      el.statusText.textContent = state.error;
+    } else if (state.error) {
+      el.statusText.textContent = `Uyarı: ${state.error}`;
+    } else {
+      el.statusText.textContent = "Haber akışı güncel.";
+    }
+  }
+  if (el.updatedText) {
+    el.updatedText.textContent = formatRelative(state.updatedAt);
+  }
+  if (el.refreshBtn) {
+    el.refreshBtn.disabled = state.refreshing;
+    el.refreshBtn.classList.toggle("spinning", state.refreshing);
+  }
+  if (el.clearSearch) {
+    el.clearSearch.hidden = !state.query;
+  }
+  updateCountdown();
+}
+
+function renderAll() {
+  renderSources();
+  renderCategories();
+  renderGrid();
+  renderStatus();
+}
+
+function scheduleNextPoll() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  const delay = Math.max(15000, state.refreshIntervalMs || 300000);
+  refreshTimer = setTimeout(() => {
+    void loadNews({ force: false, silent: true });
+  }, delay);
+}
+
+async function loadNews({ force = false, silent = false } = {}) {
+  if (state.refreshing) return;
+  state.refreshing = true;
+  if (!state.items.length && !silent) state.loading = true;
+  renderStatus();
+  if (state.loading) renderGrid();
+
+  try {
+    const endpoint = force ? "/api/news?refresh=1" : "/api/news";
+    const response = await fetch(endpoint, { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || `Sunucu hatası (${response.status})`);
+    }
+    state.items = Array.isArray(data.items) ? data.items : [];
+    state.sources = Array.isArray(data.sources) ? data.sources : [];
+    state.updatedAt = data.updatedAt ?? null;
+    if (typeof data.refreshIntervalMs === "number" && data.refreshIntervalMs > 0) {
+      state.refreshIntervalMs = data.refreshIntervalMs;
+    }
+    state.error = "";
+  } catch (err) {
+    state.error = err instanceof Error ? err.message : "Haberler alınamadı.";
+  } finally {
+    state.loading = false;
+    state.refreshing = false;
+    renderAll();
+    scheduleNextPoll();
+  }
 }
 
 window.closeNewsModal = function() {
-  const existing = document.getElementById("cv-dynamic-modal");
-  if (existing) existing.remove();
+  const modal = document.getElementById("cv-dynamic-modal");
+  if (modal) modal.remove();
   document.body.style.overflow = "";
 };
 
@@ -45,36 +319,49 @@ window.openNewsModal = function(index) {
 
   const overlay = document.createElement("div");
   overlay.id = "cv-dynamic-modal";
-  overlay.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(15,34,28,0.78);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;";
+  overlay.style.cssText =
+    "position:fixed;inset:0;width:100vw;height:100vh;background:#fffefa;z-index:999999;display:flex;flex-direction:column;box-sizing:border-box;font-family:inherit;color:#1e2a27;";
 
-  const box = document.createElement("div");
-  box.style.cssText = "background:#fffefa;width:100%;max-width:680px;max-height:88vh;overflow-y:auto;border-radius:4px;border:1px solid #dce0d7;border-top:4px solid #d98c42;padding:28px;box-shadow:0 24px 48px rgba(0,0,0,0.3);font-family:inherit;color:#1e2a27;position:relative;";
-
-  const fallbackSummary = article.summary || "Bu haber için ek metin bulunamadı.";
-
-  box.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #dce0d7;">
-      <div style="display:flex;align-items:center;gap:10px;font-size:11px;font-weight:800;color:#244c45;">
-        <span style="background:#e8ebe2;padding:4px 8px;border-radius:2px;">${escapeHtml(article.category || "Gündem")}</span>
-        <span style="color:#71807a;font-weight:500;">◷ ${escapeHtml(formatDate(article.publishedAt))}</span>
-      </div>
-      <button type="button" onclick="window.closeNewsModal()" style="width:32px;height:32px;background:#f4f3ec;border:1px solid #dce0d7;border-radius:2px;font-weight:800;color:#244c45;cursor:pointer;">✕</button>
+  const topBar = document.createElement("div");
+  topBar.style.cssText =
+    "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 24px;border-bottom:1px solid #dce0d7;border-top:4px solid #d98c42;background:#f4f3ec;flex-shrink:0;";
+  topBar.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;font-weight:800;color:#244c45;">
+      <span style="background:#e8ebe2;padding:4px 10px;border-radius:2px;">${escapeHtml(article.category || "Gündem")}</span>
+      <span style="color:#71807a;font-weight:500;">◷ ${escapeHtml(formatDate(article.publishedAt))}</span>
     </div>
-    <div style="padding:20px 0;">
-      <h2 style="margin:0 0 14px;color:#244c45;font-size:22px;line-height:1.35;font-weight:800;">${escapeHtml(article.title)}</h2>
-      <div id="cv-article-body"></div>
-    </div>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:16px;border-top:1px solid #dce0d7;">
-      <span style="font-size:12px;font-weight:800;color:#244c45;">Kaynak: ${escapeHtml(article.sourceName || "Yerel Kaynak")}</span>
-      <a href="${escapeHtml(safeHref(article.url))}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:6px;padding:10px 16px;background:#244c45;color:#fffefa;font-size:11px;font-weight:800;border-radius:2px;text-decoration:none;">Orijinal kaynakta tamamını oku ↗</a>
-    </div>
+    <button type="button" onclick="window.closeNewsModal()" style="padding:8px 14px;background:#244c45;color:#fffefa;border:none;border-radius:2px;font-weight:800;font-size:12px;cursor:pointer;">✕ Kapat</button>
   `;
 
-  overlay.addEventListener("click", (e) => {
-    if (e.target === overlay) window.closeNewsModal();
-  });
+  const scrollArea = document.createElement("div");
+  scrollArea.style.cssText = "flex:1;overflow-y:auto;padding:28px 24px 48px;";
 
-  overlay.appendChild(box);
+  const inner = document.createElement("div");
+  inner.style.cssText = "max-width:920px;margin:0 auto;";
+
+  const fallbackSummary = article.summary || "";
+
+  inner.innerHTML = `
+    <h1 style="margin:0 0 20px;color:#244c45;font-size:28px;line-height:1.3;font-weight:800;">${escapeHtml(article.title)}</h1>
+    <div id="cv-article-body"><p style="color:#71807a;font-size:15px;">Haber içeriği yükleniyor...</p></div>
+  `;
+
+  const bottomBar = document.createElement("div");
+  bottomBar.style.cssText =
+    "max-width:920px;margin:28px auto 0;padding-top:18px;border-top:1px solid #dce0d7;display:flex;justify-content:flex-end;";
+  if (article.url) {
+    const safeUrl = safeHref(article.url);
+    if (safeUrl !== "#") {
+      bottomBar.innerHTML = `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 16px;background:#244c45;color:#fffefa;text-decoration:none;border-radius:2px;font-size:13px;font-weight:700;">Orijinal sayfada aç ↗</a>`;
+    }
+  }
+
+  scrollArea.appendChild(inner);
+  if (bottomBar.innerHTML) {
+    scrollArea.appendChild(bottomBar);
+  }
+  overlay.appendChild(topBar);
+  overlay.appendChild(scrollArea);
   document.body.appendChild(overlay);
   document.body.style.overflow = "hidden";
 
@@ -90,113 +377,60 @@ window.openNewsModal = function(index) {
               .map((src) => {
                 const safeSrc = safeHref(src);
                 if (safeSrc === "#") return "";
-                return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(article.title)}" referrerpolicy="no-referrer" style="max-width:100%;height:auto;max-height:360px;object-fit:contain;border-radius:3px;margin:0 auto 14px;display:block;background:#f4f3ec;" onerror="this.style.display='none'" />`;
+                return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(article.title)}" referrerpolicy="no-referrer" style="max-width:100%;width:auto;max-height:460px;object-fit:contain;border-radius:4px;margin:0 auto 20px;display:block;background:#f4f3ec;" onerror="this.style.display='none'" />`;
               })
               .join("")
           : "";
 
-        const paragraphsHtml = Array.isArray(data.paragraphs) && data.paragraphs.length
-          ? data.paragraphs
-              .map((p) => `<p style="margin:0 0 12px;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(p)}</p>`)
-              .join("")
-          : `<p style="margin:0;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(fallbackSummary)}</p>`;
+        const paragraphsHtml =
+          Array.isArray(data.paragraphs) && data.paragraphs.length
+            ? data.paragraphs
+                .map((p) => `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(p)}</p>`)
+                .join("")
+            : fallbackSummary
+              ? `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(fallbackSummary)}</p>`
+              : "";
 
         bodyEl.innerHTML = imagesHtml + paragraphsHtml;
       })
       .catch(() => {
         const bodyEl = document.getElementById("cv-article-body");
         if (!bodyEl || document.getElementById("cv-dynamic-modal") !== overlay) return;
-        bodyEl.innerHTML = `<p style="margin:0;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(fallbackSummary)}</p>`;
+        if (fallbackSummary) {
+          bodyEl.innerHTML = `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(fallbackSummary)}</p>`;
+        }
       });
-  } else {
+  } else if (fallbackSummary) {
     const bodyEl = document.getElementById("cv-article-body");
     if (bodyEl) {
-      bodyEl.innerHTML = `<p style="margin:0;color:#1e2a27;font-size:15px;line-height:1.8;">${escapeHtml(fallbackSummary)}</p>`;
+      bodyEl.innerHTML = `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(fallbackSummary)}</p>`;
     }
   }
 
   return false;
 };
 
-function renderNews(items) {
-  const host = $("#news-content");
-  if (!items.length) {
-    host.hidden = true;
-    $("#empty-state").hidden = false;
-    return;
-  }
-  $("#empty-state").hidden = true;
-  host.hidden = false;
-  const [featured, ...rest] = items;
-
-  host.innerHTML = `<div class="news-layout">
-    <article class="featured-story">
-      <div class="featured-topline"><span class="story-category"><span></span>${escapeHtml(featured.category)}</span><span class="story-time">◷ ${escapeHtml(formatDate(featured.publishedAt))}</span></div>
-      <h3><a href="javascript:void(0)" onclick="return window.openNewsModal(0)">${escapeHtml(featured.title)}</a></h3>
-      ${featured.summary ? `<p>${escapeHtml(featured.summary)}</p>` : ""}
-      <div class="story-footer"><span class="source-byline"><span class="source-monogram">${escapeHtml((featured.sourceName || "?").slice(0, 1))}</span>${escapeHtml(featured.sourceName)}</span><button type="button" class="read-source" onclick="window.openNewsModal(0)">Haberi oku →</button></div>
-      <div class="feature-index">01</div>
-    </article>
-    <div class="story-list">${rest.length ? rest.map((article, index) => {
-      const itemIndex = index + 1;
-      return `<article class="story-row"><div class="row-index">${String(index + 2).padStart(2, "0")}</div><div class="row-content"><div class="row-meta"><span>${escapeHtml(article.sourceName)}</span><i></i><span>${escapeHtml(article.category)}</span><i></i><span>${escapeHtml(formatDate(article.publishedAt))}</span></div><h3><a href="javascript:void(0)" onclick="return window.openNewsModal(${itemIndex})">${escapeHtml(article.title)}</a></h3>${article.summary ? `<p>${escapeHtml(article.summary)}</p>` : ""}</div></article>`;
-    }).join("") : `<div class="list-end-card">✓ <span>Akıştaki en güncel Çorum haberi yukarıda.</span></div>`}</div>
-  </div>`;
-}
-
-function renderSources(sources) {
-  const names = [...new Set(sources.map((source) => source.sourceName))].sort((a, b) => a.localeCompare(b, "tr"));
-  const readyIds = new Set(sources.filter((source) => source.ok).map((source) => source.sourceId));
-  $("#ready-count").textContent = `${readyIds.size} kaynak erişilebilir`;
-  $("#publisher-count").textContent = `${names.length} yayıncı · ${readyIds.size} erişilebilir`;
-  $("#source-pills").innerHTML = names.map((name) => {
-    const feedGroup = sources.filter((source) => source.sourceName === name);
-    const online = feedGroup.some((source) => source.ok);
-    return `<span class="publisher-pill ${online ? "online" : "offline"}" title="${escapeHtml(feedGroup.map((feed) => `${feed.feedName}: ${feed.message}`).join(" · "))}"><span class="status-dot"></span>${escapeHtml(name)}</span>`;
-  }).join("");
-  $("#feed-list").innerHTML = sources.map((source) => `<li><span>${escapeHtml(source.sourceName)}<small>${escapeHtml(source.feedName)}</small></span><span class="${source.ok ? "feed-ok" : "feed-error"}">${source.ok ? "✓ " : ""}${escapeHtml(source.message)}${source.stale ? " · eski haberler kullanılıyor" : ""}</span></li>`).join("");
-}
-
-async function loadNews(force = false) {
-  if (refreshing) return;
-  refreshing = true;
-  const button = $("#refresh-button");
-  button.disabled = true;
-  button.classList.add("is-refreshing");
-  $("#error-banner").hidden = true;
-  if (!currentItems.length) $("#loading-state").hidden = false;
-  try {
-    const response = await fetch(`/api/news${force ? "?refresh=1" : ""}`, { cache: "no-store", headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error("Haber akışı şu anda yenilenemiyor.");
-    const data = await response.json();
-    currentItems = Array.isArray(data.items) ? data.items : [];
-    renderNews(currentItems);
-    renderSources(Array.isArray(data.sources) ? data.sources : []);
-    $("#headline-count").textContent = `${currentItems.length} Çorum haberi farklı kaynaklardan derlendi`;
-    $("#updated-at").textContent = formatClock(data.updatedAt);
-  } catch (error) {
-    $("#error-message").textContent = `${error instanceof Error ? error.message : "Haber akışı alınamadı."}${currentItems.length ? " Son alınan haberler gösterilmeye devam ediyor." : ""}`;
-    $("#error-banner").hidden = false;
-    if (!currentItems.length) {
-      $("#loading-state").hidden = true;
-      $("#empty-state").hidden = false;
-    }
-  } finally {
-    $("#loading-state").hidden = true;
-    refreshing = false;
-    button.disabled = false;
-    button.classList.remove("is-refreshing");
-  }
-}
-
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") window.closeNewsModal();
+  if (event.key === "Escape") {
+    window.closeNewsModal();
+  }
 });
 
-$("#refresh-button").addEventListener("click", () => void loadNews(true));
-$("#retry-button").addEventListener("click", () => void loadNews(true));
-$("#rescan-button").addEventListener("click", () => void loadNews(true));
-window.setInterval(() => {
-  if (document.visibilityState === "visible") void loadNews();
-}, REFRESH_MS);
-void loadNews();
+el.categoryBar?.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target.closest("[data-category]") : null;
+  if (!target) return;
+  const cat = target.getAttribute("data-category");
+  if (!cat) return;
+  state.category = cat;
+  renderCategories();
+  renderGrid();
+});
+
+el.sourceSelect?.addEventListener("change", () => {
+  state.sourceId = el.sourceSelect?.value || "all";
+  renderCategories();
+  renderGrid();
+});
+
+el.searchInput?.addEventListener("input", () => {
+  state.query = el.searchInput

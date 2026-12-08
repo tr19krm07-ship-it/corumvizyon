@@ -1,7 +1,7 @@
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getNews } from "./server/news.ts";
+import { getNews, getArticleContent } from "./server/news.ts";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -16,6 +16,23 @@ app.get("/api/news", async (request, response) => {
   } catch (error) {
     console.error("[News] Haber akışları hazırlanamadı:", error);
     response.status(502).json({ error: "Haber kaynaklarına şu anda ulaşılamıyor." });
+  }
+});
+
+app.get("/api/article", async (request, response) => {
+  response.set("Cache-Control", "no-store");
+  const rawUrl = typeof request.query.url === "string" ? request.query.url : "";
+  if (!rawUrl) {
+    return response.status(400).json({ error: "url parametresi gerekli." });
+  }
+  try {
+    const detail = await getArticleContent(rawUrl);
+    return response.json(detail);
+  } catch (error) {
+    console.error("[Article] Haber detayı alınamadı:", error);
+    return response.status(502).json({
+      error: error instanceof Error ? error.message : "Haber içeriği alınamadı.",
+    });
   }
 });
 

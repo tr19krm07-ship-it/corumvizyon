@@ -46,12 +46,12 @@ export type NewsResponse = {
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const MANUAL_REFRESH_GUARD_MS = 10 * 1000;
-const FEED_TIMEOUT_MS = 9 * 1000;
-const ARTICLE_TIMEOUT_MS = 8 * 1000;
-const MAX_FEED_BYTES = 2_000_000;
-const MAX_ARTICLE_BYTES = 2_500_000;
+const FEED_TIMEOUT_MS = 10 * 1000;
+const ARTICLE_TIMEOUT_MS = 9 * 1000;
+const MAX_FEED_BYTES = 3_000_000;
+const MAX_ARTICLE_BYTES = 3_000_000;
 const MAX_ITEMS_PER_FEED = 100;
-const MAX_ARTICLE_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_ARTICLE_AGE_MS = 180 * 24 * 60 * 60 * 1000;
 
 const FEEDS: FeedConfig[] = [
   { id: "trt-headlines", sourceId: "trt", sourceName: "TRT Haber", feedName: "Manşet", url: "https://www.trthaber.com/manset_articles.rss" },
@@ -75,11 +75,18 @@ const FEEDS: FeedConfig[] = [
   { id: "corumtime", sourceId: "corumtime", sourceName: "ÇorumTime", feedName: "Haberler", url: "https://www.corumtime.com/rss" },
 ];
 
-const CORUM_TERMS = [
-  "corum", "osmancik", "sungurlu", "alaca", "iskilip", "kargi", "bayat",
+const LOCAL_SOURCE_IDS = new Set([
+  "corum-haber",
+  "corum-hakimiyet",
+  "yayla-haber",
+  "habercim19",
+  "corumtime",
+]);
+
+const DISTRICT_TERMS = [
+  "osmancik", "sungurlu", "alaca", "iskilip", "kargi", "bayat",
   "bogazkale", "dodurga", "oguzlar", "ortakoy", "ugurludag", "mecitozu", "lacin",
 ];
-const DISTRICT_TERMS = CORUM_TERMS.slice(1);
 
 let cache: NewsResponse = {
   items: [],
@@ -182,9 +189,7 @@ function getCategory(value: string): string {
 }
 
 function isCorumStory(title: string, summary: string, feedSourceId: string): boolean {
-  if (["corum-haber", "corum-hakimiyet", "yayla-haber", "habercim19", "corumtime"].includes(feedSourceId)) {
-    return true;
-  }
+  if (LOCAL_SOURCE_IDS.has(feedSourceId)) return true;
 
   const searchable = normalize(`${title} ${summary}`);
   if (searchable.includes("corum")) return true;

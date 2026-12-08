@@ -252,4 +252,27 @@ function parseFeed(xml: string, feed: FeedConfig): NewsArticle[] {
   for (const match of blocks) {
     const block = match[1] ?? "";
     const title = textFromMarkup(getTag(block, ["title"]));
-    const rawSummary
+    const rawSummary = getTag(block, ["description", "summary", "content:encoded", "content"]);
+    const summary = textFromMarkup(rawSummary).slice(0, 260);
+    const url = safeArticleUrl(parseLink(block));
+    if (!title || !url || !isCorumStory(title, summary)) continue;
+
+    const publishedAt = parseDate(block);
+    if (publishedAt && Date.now() - new Date(publishedAt).getTime() > MAX_ARTICLE_AGE_MS) continue;
+    const id = createHash("sha1").update(`${feed.sourceId}|${url}`).digest("hex");
+    articles.push({
+      id,
+      feedId: feed.id,
+      title: title.slice(0, 240),
+      summary,
+      url,
+      sourceId: feed.sourceId,
+      sourceName: feed.sourceName,
+      category: getCategory(`${title} ${summary}`),
+      publishedAt,
+    });
+  }
+  return articles;
+}
+
+async function fetchFeed(feed: FeedConfig): Promise<{ items: NewsArticle[]; status: FeedStatus }> {

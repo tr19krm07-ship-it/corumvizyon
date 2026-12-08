@@ -15,28 +15,8 @@ let currentItems = [];
 let refreshTimer = null;
 let countdownTimer = null;
 
-function getGridEl() {
-  let grid = document.getElementById("newsGrid");
-  if (grid) return grid;
-
-  const fallback =
-    document.querySelector("[data-news-grid]") ||
-    document.querySelector(".news-grid") ||
-    document.querySelector("main") ||
-    document.body;
-
-  grid = document.createElement("div");
-  grid.id = "newsGrid";
-  grid.style.cssText =
-    "display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;padding:20px;max-width:1280px;margin:0 auto;";
-  fallback.appendChild(grid);
-  return grid;
-}
-
 const el = {
-  get grid() {
-    return getGridEl();
-  },
+  grid: document.getElementById("newsGrid"),
   categoryBar: document.getElementById("categoryBar"),
   sourceSelect: document.getElementById("sourceSelect"),
   searchInput: document.getElementById("searchInput"),
@@ -150,6 +130,19 @@ function renderCategories() {
 }
 
 function renderSources() {
+  if (el.sourceSelect) {
+    const current = state.sourceId;
+    const seen = new Set();
+    const options = ['<option value="all">Tüm yayınlar</option>'];
+    for (const src of state.sources) {
+      if (seen.has(src.sourceId)) continue;
+      seen.add(src.sourceId);
+      const selected = src.sourceId === current ? " selected" : "";
+      options.push(`<option value="${escapeHtml(src.sourceId)}"${selected}>${escapeHtml(src.sourceName)}</option>`);
+    }
+    el.sourceSelect.innerHTML = options.join("");
+  }
+
   const okCount = state.sources.filter((s) => s.ok).length;
   if (el.sourcesPill) {
     el.sourcesPill.textContent = state.sources.length
@@ -177,8 +170,7 @@ function renderSources() {
 }
 
 function renderGrid() {
-  const grid = el.grid;
-  if (!grid) return;
+  if (!el.grid) return;
   const items = filteredItems();
   currentItems = items;
 
@@ -187,12 +179,12 @@ function renderGrid() {
   }
 
   if (state.loading && !state.items.length) {
-    grid.innerHTML = Array.from({ length: 6 }, () => `
-      <article class="card skeleton" style="padding:18px;border:1px solid #dce0d7;background:#fffefa;border-radius:4px;">
-        <div class="sk-line w-35" style="height:14px;background:#eceae0;margin-bottom:12px;"></div>
-        <div class="sk-line w-90" style="height:20px;background:#eceae0;margin-bottom:8px;"></div>
-        <div class="sk-line w-75" style="height:20px;background:#eceae0;margin-bottom:12px;"></div>
-        <div class="sk-line w-100" style="height:60px;background:#eceae0;"></div>
+    el.grid.innerHTML = Array.from({ length: 6 }, () => `
+      <article class="card skeleton">
+        <div class="sk-line w-35"></div>
+        <div class="sk-line w-90"></div>
+        <div class="sk-line w-75"></div>
+        <div class="sk-line w-100"></div>
       </article>
     `).join("");
     return;
@@ -204,12 +196,12 @@ function renderGrid() {
       : state.items.length
         ? "Seçili filtre veya arama terimiyle eşleşen haber bulunamadı."
         : "Şu an gösterilecek güncel haber kaydı bulunmuyor.";
-    grid.innerHTML = `
-      <div class="empty-state" style="grid-column:1/-1;text-align:center;padding:36px 20px;background:#fffefa;border:1px solid #dce0d7;border-radius:4px;">
-        <h3 style="margin:0 0 8px;color:#244c45;">Gösterilecek haber yok</h3>
-        <p style="margin:0 0 16px;color:#52605b;">${emptyMsg}</p>
+    el.grid.innerHTML = `
+      <div class="empty-state">
+        <h3>Gösterilecek haber yok</h3>
+        <p>${emptyMsg}</p>
         ${(state.category !== "all" || state.sourceId !== "all" || state.query)
-          ? '<button type="button" class="btn btn-primary" id="resetFiltersBtn" style="padding:8px 14px;background:#244c45;color:#fffefa;border:none;border-radius:2px;cursor:pointer;">Filtreleri temizle</button>'
+          ? '<button type="button" class="btn btn-primary" id="resetFiltersBtn">Filtreleri temizle</button>'
           : ""}
       </div>
     `;
@@ -224,23 +216,21 @@ function renderGrid() {
     return;
   }
 
-  grid.innerHTML = items
+  el.grid.innerHTML = items
     .map((item, idx) => {
       const href = safeHref(item.url);
       return `
-        <article class="card" style="padding:18px;border:1px solid #dce0d7;background:#fffefa;border-radius:4px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
-          <div>
-            <div class="card-meta" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:12px;">
-              <span class="cat-tag" style="background:#e8ebe2;color:#244c45;padding:3px 8px;border-radius:2px;font-weight:700;">${escapeHtml(item.category)}</span>
-              <span class="time-tag" style="color:#71807a;" title="${escapeHtml(item.publishedAt ?? "")}">${escapeHtml(formatDate(item.publishedAt))}</span>
-            </div>
-            <h2 class="card-title" style="margin:0 0 8px;font-size:18px;line-height:1.35;">
-              <a href="${escapeHtml(href)}" style="color:#1e2a27;text-decoration:none;font-weight:800;" onclick="return window.openNewsModal(${idx})">${escapeHtml(item.title)}</a>
-            </h2>
-            ${item.summary ? `<p class="card-summary" style="margin:0;color:#46544f;font-size:14px;line-height:1.55;">${escapeHtml(item.summary)}</p>` : ""}
+        <article class="card">
+          <div class="card-meta">
+            <span class="cat-tag">${escapeHtml(item.category)}</span>
+            <span class="time-tag" title="${escapeHtml(item.publishedAt ?? "")}">${escapeHtml(formatDate(item.publishedAt))}</span>
           </div>
-          <div class="card-footer" style="padding-top:10px;border-top:1px solid #eceae0;">
-            <a class="read-link" href="${escapeHtml(href)}" style="color:#244c45;font-weight:700;font-size:13px;text-decoration:none;" onclick="return window.openNewsModal(${idx})">Haberi oku <span aria-hidden="true">→</span></a>
+          <h2 class="card-title">
+            <a href="${escapeHtml(href)}" onclick="return window.openNewsModal(${idx})">${escapeHtml(item.title)}</a>
+          </h2>
+          ${item.summary ? `<p class="card-summary">${escapeHtml(item.summary)}</p>` : ""}
+          <div class="card-footer">
+            <a class="read-link" href="${escapeHtml(href)}" onclick="return window.openNewsModal(${idx})">Haberi oku <span aria-hidden="true">→</span></a>
           </div>
         </article>
       `;
@@ -473,20 +463,4 @@ function setDrawerOpen(open) {
 }
 
 el.toggleSourcesBtn?.addEventListener("click", () => {
-  const isOpen = el.sourceDrawer && !el.sourceDrawer.hidden;
-  setDrawerOpen(!isOpen);
-});
-
-el.closeDrawerBtn?.addEventListener("click", () => {
-  setDrawerOpen(false);
-});
-
-countdownTimer = setInterval(() => {
-  updateCountdown();
-  if (el.updatedText && state.updatedAt) {
-    el.updatedText.textContent = formatRelative(state.updatedAt);
-  }
-}, 1000);
-
-renderAll();
-void loadNews({ force: false });
+  const isOpen = el.sourceDrawer && !el.sourceDrawer.

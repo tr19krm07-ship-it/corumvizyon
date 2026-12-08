@@ -75,6 +75,12 @@ function monogram(name) {
   return clean ? clean.charAt(0).toLocaleUpperCase("tr-TR") : "Ç";
 }
 
+function setBoxVisible(node, visible) {
+  if (!node) return;
+  node.hidden = !visible;
+  node.style.display = visible ? "" : "none";
+}
+
 function renderSignalAndSources() {
   const items = state.items;
   const sources = state.sources;
@@ -151,17 +157,20 @@ function renderNewsView() {
   currentItems = items;
 
   const showLoading = state.loading && !items.length;
-  if (el.loadingState) el.loadingState.hidden = !showLoading;
-  if (el.emptyState) el.emptyState.hidden = showLoading || items.length > 0;
-  if (el.newsContent) el.newsContent.hidden = showLoading || items.length === 0;
+  const showEmpty = !showLoading && items.length === 0;
+  const showContent = !showLoading && items.length > 0;
 
-  if (showLoading || !items.length || !el.newsContent) {
+  setBoxVisible(el.loadingState, showLoading);
+  setBoxVisible(el.emptyState, showEmpty);
+  setBoxVisible(el.newsContent, showContent);
+
+  if (!showContent || !el.newsContent) {
     if (el.newsContent) el.newsContent.innerHTML = "";
     return;
   }
 
   const lead = items[0];
-  const rest = items.slice(1, 16);
+  const rest = items.slice(1);
   const leadHref = safeHref(lead.url);
 
   const leadHtml = `

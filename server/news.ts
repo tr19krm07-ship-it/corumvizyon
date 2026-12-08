@@ -20,6 +20,11 @@ export type NewsArticle = {
   publishedAt: string | null;
 };
 
+export type ArticleDetail = {
+  paragraphs: string[];
+  images: string[];
+};
+
 export type FeedStatus = {
   id: string;
   sourceId: string;
@@ -42,7 +47,9 @@ export type NewsResponse = {
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const MANUAL_REFRESH_GUARD_MS = 30 * 1000;
 const FEED_TIMEOUT_MS = 9 * 1000;
+const ARTICLE_TIMEOUT_MS = 8 * 1000;
 const MAX_FEED_BYTES = 2_000_000;
+const MAX_ARTICLE_BYTES = 2_500_000;
 const MAX_ITEMS_PER_FEED = 100;
 const MAX_ARTICLE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -287,8 +294,8 @@ async function refreshNews(force = false): Promise<NewsResponse> {
     const results = await Promise.all(FEEDS.map(fetchFeed));
     const previousItemsByFeed = new Map<string, NewsArticle[]>();
     for (const feed of FEEDS) {
-    previousItemsByFeed.set(
-      feed.id,
+      previousItemsByFeed.set(
+        feed.id,
         cache.items.filter(item => item.feedId === feed.id),
       );
     }
@@ -337,6 +344,78 @@ async function refreshNews(force = false): Promise<NewsResponse> {
 
 export async function getNews(force = false): Promise<NewsResponse> {
   return refreshNews(force);
+}
+
+export async function getArticleContent(rawUrl: string): Promise<ArticleDetail> {
+  const safeUrl = safeArticleUrl(rawUrl);
+  if (!safeUrl) {
+    throw new Error("Geçersiz haber adresi");
+  }
+
+  const response = await fetch(safeUrl, {
+    headers: {
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8",
+      "User-Agent": "Mozilla/5.0 (Windows NT 6.1; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36",
+    },
+    signal: AbortSignal.timeout(ARTICLE_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Kaynak sayfa yanıtı: HTTP ${response.status}`);
+  }
+
+  const html = await response.text();
+  if (html.length > MAX_ARTICLE_BYTES) {
+    throw new Error("Kaynak sayfa boyutu çok büyük");
+  }
+
+  const cleaned = html.replace(/<(script|style|noscript|svg|iframe|header|footer|nav|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+
+  const paragraphs: string[] = [];
+  for (const match of cleaned.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
+    const plain = decodeEntities(decodeEntities((match[1] ?? "").replace(/<[^>]*>/g, " ")))
+      .replace(/\s+/g, " ")
+      .trim();
+    if (plain.length >= 40 && !paragraphs.includes(plain)) {
+      paragraphs.push(plain);
+    }
+  }
+
+  const images: string[] = [];
+  const ogMatch = html.match(/<meta\b[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["'][^>]*>/i)
+    ?? html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*property=["']og:image["'][^>]*>/i);
+  if (ogMatch?.[1]) {
+    const ogUrl = safeArticleUrl(new URL(decodeEntities(ogMatch[1]), safeUrl).toString());
+    if (ogUrl) images.push(ogUrl);
+  }
+
+  for (const match of cleaned.matchAll(/<img\b[^>]*\b(?:src|data-src)=["']([^"']+)["'][^>]*>/gi)) {
+    const candidateRaw = decodeEntities(match[1] ?? "").trim();
+    if (!candidateRaw || candidateRaw.startsWith("data:")) continue;
+    const resolved = safeArticleUrl(new URL(candidateRaw, safeUrl).toString());
+    if (!resolved) continue;
+    const lower = resolved.toLowerCase();
+    if (
+      lower.includes("logo") ||
+      lower.includes("icon") ||
+      lower.includes("avatar") ||
+      lower.includes("sprite") ||
+      lower.includes("pixel") ||
+      lower.includes("1x1") ||
+      lower.endsWith(".svg")
+    ) {
+      continue;
+    }
+    if (!images.includes(resolved)) {
+      images.push(resolved);
+    }
+  }
+
+  return {
+    paragraphs: paragraphs.slice(0, 30),
+    images: images.slice(0, 6),
+  };
 }
 
 const pollTimer = setInterval(() => {

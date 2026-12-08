@@ -45,13 +45,13 @@ export type NewsResponse = {
 };
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
-const MANUAL_REFRESH_GUARD_MS = 30 * 1000;
+const MANUAL_REFRESH_GUARD_MS = 10 * 1000;
 const FEED_TIMEOUT_MS = 9 * 1000;
 const ARTICLE_TIMEOUT_MS = 8 * 1000;
 const MAX_FEED_BYTES = 2_000_000;
 const MAX_ARTICLE_BYTES = 2_500_000;
 const MAX_ITEMS_PER_FEED = 100;
-const MAX_ARTICLE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_ARTICLE_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 
 const FEEDS: FeedConfig[] = [
   { id: "trt-headlines", sourceId: "trt", sourceName: "TRT Haber", feedName: "Manşet", url: "https://www.trthaber.com/manset_articles.rss" },
@@ -181,23 +181,17 @@ function getCategory(value: string): string {
   return "Gündem";
 }
 
-function isCorumStory(title: string, summary: string): boolean {
+function isCorumStory(title: string, summary: string, feedSourceId: string): boolean {
+  if (["corum-haber", "corum-hakimiyet", "yayla-haber", "habercim19", "corumtime"].includes(feedSourceId)) {
+    return true;
+  }
+
   const searchable = normalize(`${title} ${summary}`);
-  const cityName = /(?:^|[^a-z])corum(?:$|[^a-z])/.test(searchable)
-    || /(?:^|[^a-z])corum(?:belediye|belediyespor|spor|fk|valilig|merkezli)/.test(searchable);
-  if (cityName) return true;
+  if (searchable.includes("corum")) return true;
 
-  const locationSuffix = /(?:['’]?(?:da|de|dan|den|ta|te|tan|ten|ya|ye|yi|yu|yu|nin|nın|nun|nün))(?=$|[^a-z])/;
-  const placeContext = /(?:ilce|belediye|kaymakam|muhtar|merkez|koy|mahalle|caddesi|yolu|meydan|baraji|pirinci|kampus|hastane|universite|okul|kooperatif|osb)/;
-  return DISTRICT_TERMS.some(term => {
+  return DISTRICT_TERMS.some((term) => {
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const termPattern = `(?:^|[^a-z])${escaped}`;
-    const withSuffix = new RegExp(`${termPattern}${locationSuffix.source}`);
-    if (withSuffix.test(searchable)) return true;
-
-    const beforeContext = new RegExp(`${termPattern}[^a-z]{0,2}.{0,32}${placeContext.source}`);
-    const afterContext = new RegExp(`${placeContext.source}.{0,32}(?:^|[^a-z])${escaped}(?=$|[^a-z])`);
-    return beforeContext.test(searchable) || afterContext.test(searchable);
+    return new RegExp(`(?:^|[^a-z])${escaped}(?:$|[^a-z])`).test(searchable);
   });
 }
 
@@ -264,7 +258,7 @@ function parseFeed(xml: string, feed: FeedConfig): NewsArticle[] {
     const rawSummary = getTag(block, ["description", "summary", "content:encoded", "content"]);
     const summary = textFromMarkup(rawSummary).slice(0, 260);
     const url = safeArticleUrl(parseLink(block));
-    if (!title || !url || !isCorumStory(title, summary)) continue;
+    if (!title || !url || !isCorumStory(title, summary, feed.sourceId)) continue;
 
     const publishedAt = parseDate(block);
     if (publishedAt && Date.now() - new Date(publishedAt).getTime() > MAX_ARTICLE_AGE_MS) continue;
@@ -307,7 +301,7 @@ async function fetchFeed(feed: FeedConfig): Promise<{ items: NewsArticle[]; stat
         feedName: feed.feedName,
         ok: true,
         stale: false,
-        message: items.length ? `${items.length} Çorum haberi` : "Akış erişilebilir; Çorum eşleşmesi yok",
+        message: items.length ? `${items.length} haber` : "Akış erişilebilir; eşleşme yok",
         checkedAt,
         itemCount: items.length,
       },
@@ -351,7 +345,7 @@ async function refreshNews(force = false): Promise<NewsResponse> {
     for (const feed of FEEDS) {
       previousItemsByFeed.set(
         feed.id,
-        cache.items.filter(item => item.feedId === feed.id),
+        cache.items.filter((item) => item.feedId === feed.id),
       );
     }
 

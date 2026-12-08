@@ -109,8 +109,17 @@ function decodeEntities(value: string): string {
     amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
     rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", ndash: "–", mdash: "—",
     hellip: "…", trade: "™", copy: "©", reg: "®",
+    Ccedil: "Ç", ccedil: "ç",
+    Uuml: "Ü", uuml: "ü",
+    Ouml: "Ö", ouml: "ö",
+    Iuml: "Ï", iuml: "ï",
+    Auml: "Ä", auml: "ä",
+    Euml: "Ë", euml: "ë",
+    Gbreve: "Ğ", gbreve: "ğ",
+    Scedil: "Ş", scedil: "ş",
+    Idot: "İ", inodot: "ı",
   };
-  return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (entity, code: string) => {
+  return value.replace(/&(#x[\da-f]+|#\d+|[a-zA-Z]+);/g, (entity, code: string) => {
     if (code[0] === "#") {
       const hex = code[1]?.toLowerCase() === "x";
       const point = Number.parseInt(code.slice(hex ? 2 : 1), hex ? 16 : 10);
@@ -118,7 +127,7 @@ function decodeEntities(value: string): string {
         ? String.fromCodePoint(point)
         : entity;
     }
-    return named[code.toLowerCase()] ?? entity;
+    return named[code] ?? named[code.toLowerCase()] ?? entity;
   });
 }
 
@@ -370,51 +379,71 @@ export async function getArticleContent(rawUrl: string): Promise<ArticleDetail> 
     throw new Error("Kaynak sayfa boyutu çok büyük");
   }
 
-  const cleaned = html.replace(/<(script|style|noscript|svg|iframe|header|footer|nav|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  const cleaned = html.replace(
+    /<(script|style|noscript|svg|iframe|header|footer|nav|aside|form|button)\b[^>]*>[\s\S]*?<\/\1>/gi,
+    " ",
+  );
+
+  const bodyBlockMatch =
+    cleaned.match(/<(?:article|main)\b[^>]*>([\s\S]*?)<\/(?:article|main)>/i) ??
+    cleaned.match(/<div\b[^>]*(?:class|id)=["'][^"']*(?:haber|article|detay|content|icerik|post|story|news)[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+
+  const scopeHtml = bodyBlockMatch?.[1] && bodyBlockMatch[1].length > 300 ? bodyBlockMatch[1] : cleaned;
 
   const paragraphs: string[] = [];
-  for (const match of cleaned.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
-    const plain = decodeEntities(decodeEntities((match[1] ?? "").replace(/<[^>]*>/g, " ")))
+  for (const match of scopeHtml.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
+    const plain = decodeEntities(decodeEntities(decodeEntities((match[1] ?? "").replace(/<[^>]*>/g, " "))))
       .replace(/\s+/g, " ")
       .trim();
-    if (plain.length >= 40 && !paragraphs.includes(plain)) {
+    if (plain.length >= 25 && !paragraphs.includes(plain)) {
       paragraphs.push(plain);
     }
   }
 
+  const adWords = [
+    "logo", "icon", "avatar", "sprite", "pixel", "1x1", "reklam", "banner",
+    "sponsor", "advert", "ad-", "/ads/", "_ads", "popup", "pop-up", "gif",
+  ];
+
+  const isAdImage = (urlStr: string, tagStr = ""): boolean => {
+    const combined = `${urlStr} ${tagStr}`.toLowerCase();
+    if (combined.endsWith(".svg") || combined.endsWith(".gif")) return true;
+    return adWords.some((word) => combined.includes(word));
+  };
+
   const images: string[] = [];
-  const ogMatch = html.match(/<meta\b[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["'][^>]*>/i)
-    ?? html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*property=["']og:image["'][^>]*>/i);
+  const ogMatch =
+    html.match(/<meta\b[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["'][^>]*>/i) ??
+    html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*property=["']og:image["'][^>]*>/i);
+
   if (ogMatch?.[1]) {
-    const ogUrl = safeArticleUrl(new URL(decodeEntities(ogMatch[1]), safeUrl).toString());
-    if (ogUrl) images.push(ogUrl);
+    const ogUrl = safeArticleUrl(new URL(decodeEntities(decodeEntities(ogMatch[1])), safeUrl).toString());
+    if (ogUrl && !isAdImage(ogUrl)) {
+      images.push(ogUrl);
+    }
   }
 
-  for (const match of cleaned.matchAll(/<img\b[^>]*\b(?:src|data-src)=["']([^"']+)["'][^>]*>/gi)) {
-    const candidateRaw = decodeEntities(match[1] ?? "").trim();
+  for (const match of scopeHtml.matchAll(/<img\b([^>]*)>/gi)) {
+    const attrs = match[1] ?? "";
+    const srcMatch = attrs.match(/\b(?:data-src|data-lazy-src|src)=["']([^"']+)["']/i);
+    const candidateRaw = decodeEntities(decodeEntities(srcMatch?.[1] ?? "")).trim();
     if (!candidateRaw || candidateRaw.startsWith("data:")) continue;
-    const resolved = safeArticleUrl(new URL(candidateRaw, safeUrl).toString());
-    if (!resolved) continue;
-    const lower = resolved.toLowerCase();
-    if (
-      lower.includes("logo") ||
-      lower.includes("icon") ||
-      lower.includes("avatar") ||
-      lower.includes("sprite") ||
-      lower.includes("pixel") ||
-      lower.includes("1x1") ||
-      lower.endsWith(".svg")
-    ) {
-      continue;
-    }
-    if (!images.includes(resolved)) {
-      images.push(resolved);
+
+    if (isAdImage(candidateRaw, attrs)) continue;
+
+    try {
+      const resolved = safeArticleUrl(new URL(candidateRaw, safeUrl).toString());
+      if (resolved && !isAdImage(resolved) && !images.includes(resolved)) {
+        images.push(resolved);
+      }
+    } catch {
+      // Hatalı görsel URL'lerini atla
     }
   }
 
   return {
-    paragraphs: paragraphs.slice(0, 30),
-    images: images.slice(0, 6),
+    paragraphs: paragraphs.slice(0, 80),
+    images: images.slice(0, 8),
   };
 }
 

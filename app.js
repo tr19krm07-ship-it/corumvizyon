@@ -15,34 +15,20 @@ let currentItems = [];
 let refreshTimer = null;
 let countdownTimer = null;
 
-function resolveGridContainer() {
-  const exact = document.getElementById("newsGrid");
-  if (exact) return exact;
-
-  const byAttrOrClass =
+function getNewsGrid() {
+  return (
+    document.getElementById("newsGrid") ||
     document.querySelector("[data-news-grid]") ||
     document.querySelector(".news-grid") ||
     document.querySelector(".cards-grid") ||
-    document.querySelector(".news-list");
-  if (byAttrOrClass) return byAttrOrClass;
-
-  const emptyEl = document.querySelector(".empty-state");
-  if (emptyEl && emptyEl.parentElement) {
-    emptyEl.parentElement.id = "newsGrid";
-    return emptyEl.parentElement;
-  }
-
-  const main = document.querySelector("main") || document.body;
-  const created = document.createElement("div");
-  created.id = "newsGrid";
-  created.className = "news-grid";
-  main.appendChild(created);
-  return created;
+    document.querySelector(".news-list") ||
+    null
+  );
 }
 
 const el = {
   get grid() {
-    return resolveGridContainer();
+    return getNewsGrid();
   },
   categoryBar: document.getElementById("categoryBar"),
   sourceSelect: document.getElementById("sourceSelect"),

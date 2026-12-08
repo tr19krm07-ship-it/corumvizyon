@@ -433,4 +433,46 @@ el.sourceSelect?.addEventListener("change", () => {
 });
 
 el.searchInput?.addEventListener("input", () => {
-  state.query = el.searchInput
+  state.query = el.searchInput?.value || "";
+  renderStatus();
+  renderGrid();
+});
+
+el.clearSearch?.addEventListener("click", () => {
+  state.query = "";
+  if (el.searchInput) {
+    el.searchInput.value = "";
+    el.searchInput.focus();
+  }
+  renderStatus();
+  renderGrid();
+});
+
+el.refreshBtn?.addEventListener("click", () => {
+  void loadNews({ force: true });
+});
+
+function setDrawerOpen(open) {
+  if (!el.sourceDrawer || !el.toggleSourcesBtn) return;
+  el.sourceDrawer.hidden = !open;
+  el.toggleSourcesBtn.setAttribute("aria-expanded", String(open));
+}
+
+el.toggleSourcesBtn?.addEventListener("click", () => {
+  const isOpen = el.sourceDrawer && !el.sourceDrawer.hidden;
+  setDrawerOpen(!isOpen);
+});
+
+el.closeDrawerBtn?.addEventListener("click", () => {
+  setDrawerOpen(false);
+});
+
+countdownTimer = setInterval(() => {
+  updateCountdown();
+  if (el.updatedText && state.updatedAt) {
+    el.updatedText.textContent = formatRelative(state.updatedAt);
+  }
+}, 1000);
+
+renderAll();
+void loadNews({ force: false });

@@ -440,4 +440,41 @@ export async function getArticleContent(rawUrl: string): Promise<ArticleDetail> 
     if (isAdImage(candidateRaw, attrs)) continue;
 
     try {
-      const resolved = safeArticleUrl(new URL(candidateRaw, safeUrl).
+      const resolved = safeArticleUrl(new URL(candidateRaw, safeUrl).toString());
+      if (resolved && !isAdImage(resolved) && !images.includes(resolved)) {
+        images.push(resolved);
+      }
+    } catch {
+      // Hatalı görsel URL'lerini atla
+    }
+  }
+
+  if (images.length === 0) {
+    const ogMatch =
+      html.match(/<meta\b[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["'][^>]*>/i) ??
+      html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*property=["']og:image["'][^>]*>/i);
+
+    if (ogMatch?.[1]) {
+      try {
+        const ogUrl = safeArticleUrl(new URL(decodeEntities(ogMatch[1]), safeUrl).toString());
+        if (ogUrl && !isAdImage(ogUrl)) {
+          images.push(ogUrl);
+        }
+      } catch {
+        // Hatalı URL'yi atla
+      }
+    }
+  }
+
+  return {
+    paragraphs: paragraphs.slice(0, 80),
+    images: images.slice(0, 4),
+  };
+}
+
+const pollTimer = setInterval(() => {
+  void refreshNews(false);
+}, REFRESH_INTERVAL_MS);
+pollTimer.unref();
+
+void refreshNews(false);

@@ -15,8 +15,35 @@ let currentItems = [];
 let refreshTimer = null;
 let countdownTimer = null;
 
+function resolveGridContainer() {
+  const exact = document.getElementById("newsGrid");
+  if (exact) return exact;
+
+  const byAttrOrClass =
+    document.querySelector("[data-news-grid]") ||
+    document.querySelector(".news-grid") ||
+    document.querySelector(".cards-grid") ||
+    document.querySelector(".news-list");
+  if (byAttrOrClass) return byAttrOrClass;
+
+  const emptyEl = document.querySelector(".empty-state");
+  if (emptyEl && emptyEl.parentElement) {
+    emptyEl.parentElement.id = "newsGrid";
+    return emptyEl.parentElement;
+  }
+
+  const main = document.querySelector("main") || document.body;
+  const created = document.createElement("div");
+  created.id = "newsGrid";
+  created.className = "news-grid";
+  main.appendChild(created);
+  return created;
+}
+
 const el = {
-  grid: document.getElementById("newsGrid"),
+  get grid() {
+    return resolveGridContainer();
+  },
   categoryBar: document.getElementById("categoryBar"),
   sourceSelect: document.getElementById("sourceSelect"),
   searchInput: document.getElementById("searchInput"),
@@ -170,7 +197,8 @@ function renderSources() {
 }
 
 function renderGrid() {
-  if (!el.grid) return;
+  const grid = el.grid;
+  if (!grid) return;
   const items = filteredItems();
   currentItems = items;
 
@@ -179,7 +207,7 @@ function renderGrid() {
   }
 
   if (state.loading && !state.items.length) {
-    el.grid.innerHTML = Array.from({ length: 6 }, () => `
+    grid.innerHTML = Array.from({ length: 6 }, () => `
       <article class="card skeleton">
         <div class="sk-line w-35"></div>
         <div class="sk-line w-90"></div>
@@ -196,7 +224,7 @@ function renderGrid() {
       : state.items.length
         ? "Seçili filtre veya arama terimiyle eşleşen haber bulunamadı."
         : "Şu an gösterilecek güncel haber kaydı bulunmuyor.";
-    el.grid.innerHTML = `
+    grid.innerHTML = `
       <div class="empty-state">
         <h3>Gösterilecek haber yok</h3>
         <p>${emptyMsg}</p>
@@ -216,7 +244,7 @@ function renderGrid() {
     return;
   }
 
-  el.grid.innerHTML = items
+  grid.innerHTML = items
     .map((item, idx) => {
       const href = safeHref(item.url);
       return `
@@ -463,4 +491,20 @@ function setDrawerOpen(open) {
 }
 
 el.toggleSourcesBtn?.addEventListener("click", () => {
-  const isOpen = el.sourceDrawer && !el.sourceDrawer.
+  const isOpen = el.sourceDrawer && !el.sourceDrawer.hidden;
+  setDrawerOpen(!isOpen);
+});
+
+el.closeDrawerBtn?.addEventListener("click", () => {
+  setDrawerOpen(false);
+});
+
+countdownTimer = setInterval(() => {
+  updateCountdown();
+  if (el.updatedText && state.updatedAt) {
+    el.updatedText.textContent = formatRelative(state.updatedAt);
+  }
+}, 1000);
+
+renderAll();
+void loadNews({ force: false });

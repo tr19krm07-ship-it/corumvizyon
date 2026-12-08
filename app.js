@@ -15,20 +15,28 @@ let currentItems = [];
 let refreshTimer = null;
 let countdownTimer = null;
 
-function getNewsGrid() {
-  return (
-    document.getElementById("newsGrid") ||
+function resolveGridContainer() {
+  const exact = document.getElementById("newsGrid");
+  if (exact) return exact;
+
+  const matched =
     document.querySelector("[data-news-grid]") ||
     document.querySelector(".news-grid") ||
     document.querySelector(".cards-grid") ||
-    document.querySelector(".news-list") ||
-    null
-  );
+    document.querySelector(".news-list");
+  if (matched) return matched;
+
+  const host = document.querySelector("main") || document.body;
+  const created = document.createElement("div");
+  created.id = "newsGrid";
+  created.className = "news-grid";
+  host.appendChild(created);
+  return created;
 }
 
 const el = {
   get grid() {
-    return getNewsGrid();
+    return resolveGridContainer();
   },
   categoryBar: document.getElementById("categoryBar"),
   sourceSelect: document.getElementById("sourceSelect"),
@@ -84,7 +92,7 @@ function formatRelative(iso) {
   const min = Math.floor(diffSec / 60);
   if (min < 60) return `${min} dk önce güncellendi`;
   const hr = Math.floor(min / 60);
-  return `${hr} sa ${min % 60} dk önce güncellendi`;
+  return `${hr} sa${min % 60} dk önce güncellendi`;
 }
 
 function updateCountdown() {
@@ -98,24 +106,7 @@ function updateCountdown() {
   const totalSec = Math.ceil(remainingMs / 1000);
   const min = Math.floor(totalSec / 60);
   const sec = totalSec % 60;
-  el.nextRefreshText.textContent = `Sonraki kontrol: ${min}:${String(sec).padStart(2, "0")}`;
-}
-
-function normalizeText(value) {
-  return String(value ?? "")
-    .toLocaleLowerCase("tr-TR")
-    .replace(/[ıİ]/g, "i")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-}
-
-function filteredItems() {
-  const q = normalizeText(state.query.trim());
-  return state.items.filter((item) => {
-    if (state.category !== "all" && item.category !== state.category) return false;
-    if (state.sourceId !== "all" && item.sourceId !== state.sourceId) return false;
-    if (!q) return true;
-    const hay = normalizeText(`${item.title} ${item.summary} ${item.category}`);
+  el.nextRefreshText.textContent = `Sonraki kontrol: ${min}:${String(sec).padStart(2, "0")}`; }  function normalizeText(value) { return String(value ?? "") .toLocaleLowerCase("tr-TR") .replace(/[ıİ]/g, "i") .normalize("NFD") .replace(/[\u0300-\u036f]/g, ""); }  function filteredItems() { const q = normalizeText(state.query.trim()); return state.items.filter((item) => { if (state.category !== "all" && item.category !== state.category) return false; if (state.sourceId !== "all" && item.sourceId !== state.sourceId) return false; if (!q) return true; const hay = normalizeText(`${item.title} ${item.summary}${item.category}`);
     return hay.includes(q);
   });
 }
@@ -213,8 +204,7 @@ function renderGrid() {
     grid.innerHTML = `
       <div class="empty-state">
         <h3>Gösterilecek haber yok</h3>
-        <p>${emptyMsg}</p>
-        ${(state.category !== "all" || state.sourceId !== "all" || state.query)
+        <p>${emptyMsg}</p>${(state.category !== "all" || state.sourceId !== "all" || state.query)
           ? '<button type="button" class="btn btn-primary" id="resetFiltersBtn">Filtreleri temizle</button>'
           : ""}
       </div>
@@ -360,137 +350,4 @@ window.openNewsModal = function(index) {
   const fallbackSummary = article.summary || "";
 
   inner.innerHTML = `
-    <h1 style="margin:0 0 20px;color:#244c45;font-size:28px;line-height:1.3;font-weight:800;">${escapeHtml(article.title)}</h1>
-    <div id="cv-article-body"><p style="color:#71807a;font-size:15px;">Haber içeriği yükleniyor...</p></div>
-  `;
-
-  const bottomBar = document.createElement("div");
-  bottomBar.style.cssText =
-    "max-width:920px;margin:28px auto 0;padding-top:18px;border-top:1px solid #dce0d7;display:flex;justify-content:flex-end;";
-  if (article.url) {
-    const safeUrl = safeHref(article.url);
-    if (safeUrl !== "#") {
-      bottomBar.innerHTML = `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 16px;background:#244c45;color:#fffefa;text-decoration:none;border-radius:2px;font-size:13px;font-weight:700;">Orijinal sayfada aç ↗</a>`;
-    }
-  }
-
-  scrollArea.appendChild(inner);
-  if (bottomBar.innerHTML) {
-    scrollArea.appendChild(bottomBar);
-  }
-  overlay.appendChild(topBar);
-  overlay.appendChild(scrollArea);
-  document.body.appendChild(overlay);
-  document.body.style.overflow = "hidden";
-
-  if (article.url) {
-    fetch(`/api/article?url=${encodeURIComponent(article.url)}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("API yanıt vermedi"))))
-      .then((data) => {
-        const bodyEl = document.getElementById("cv-article-body");
-        if (!bodyEl || document.getElementById("cv-dynamic-modal") !== overlay) return;
-
-        const imagesHtml = Array.isArray(data.images)
-          ? data.images
-              .map((src) => {
-                const safeSrc = safeHref(src);
-                if (safeSrc === "#") return "";
-                return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(article.title)}" referrerpolicy="no-referrer" style="max-width:100%;width:auto;max-height:460px;object-fit:contain;border-radius:4px;margin:0 auto 20px;display:block;background:#f4f3ec;" onerror="this.style.display='none'" />`;
-              })
-              .join("")
-          : "";
-
-        const paragraphsHtml =
-          Array.isArray(data.paragraphs) && data.paragraphs.length
-            ? data.paragraphs
-                .map((p) => `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(p)}</p>`)
-                .join("")
-            : fallbackSummary
-              ? `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(fallbackSummary)}</p>`
-              : "";
-
-        bodyEl.innerHTML = imagesHtml + paragraphsHtml;
-      })
-      .catch(() => {
-        const bodyEl = document.getElementById("cv-article-body");
-        if (!bodyEl || document.getElementById("cv-dynamic-modal") !== overlay) return;
-        if (fallbackSummary) {
-          bodyEl.innerHTML = `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(fallbackSummary)}</p>`;
-        }
-      });
-  } else if (fallbackSummary) {
-    const bodyEl = document.getElementById("cv-article-body");
-    if (bodyEl) {
-      bodyEl.innerHTML = `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(fallbackSummary)}</p>`;
-    }
-  }
-
-  return false;
-};
-
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    window.closeNewsModal();
-  }
-});
-
-el.categoryBar?.addEventListener("click", (event) => {
-  const target = event.target instanceof Element ? event.target.closest("[data-category]") : null;
-  if (!target) return;
-  const cat = target.getAttribute("data-category");
-  if (!cat) return;
-  state.category = cat;
-  renderCategories();
-  renderGrid();
-});
-
-el.sourceSelect?.addEventListener("change", () => {
-  state.sourceId = el.sourceSelect?.value || "all";
-  renderCategories();
-  renderGrid();
-});
-
-el.searchInput?.addEventListener("input", () => {
-  state.query = el.searchInput?.value || "";
-  renderStatus();
-  renderGrid();
-});
-
-el.clearSearch?.addEventListener("click", () => {
-  state.query = "";
-  if (el.searchInput) {
-    el.searchInput.value = "";
-    el.searchInput.focus();
-  }
-  renderStatus();
-  renderGrid();
-});
-
-el.refreshBtn?.addEventListener("click", () => {
-  void loadNews({ force: true });
-});
-
-function setDrawerOpen(open) {
-  if (!el.sourceDrawer || !el.toggleSourcesBtn) return;
-  el.sourceDrawer.hidden = !open;
-  el.toggleSourcesBtn.setAttribute("aria-expanded", String(open));
-}
-
-el.toggleSourcesBtn?.addEventListener("click", () => {
-  const isOpen = el.sourceDrawer && !el.sourceDrawer.hidden;
-  setDrawerOpen(!isOpen);
-});
-
-el.closeDrawerBtn?.addEventListener("click", () => {
-  setDrawerOpen(false);
-});
-
-countdownTimer = setInterval(() => {
-  updateCountdown();
-  if (el.updatedText && state.updatedAt) {
-    el.updatedText.textContent = formatRelative(state.updatedAt);
-  }
-}, 1000);
-
-renderAll();
-void loadNews({ force: false });
+    <h1 style="margin:0 0 20px;color:#244c45;font-size:28px;line-

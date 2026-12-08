@@ -240,6 +240,15 @@ function extractBalancedDiv(html: string, pattern: RegExp): string | null {
   return null;
 }
 
+function isUnwantedParagraph(text: string): boolean {
+  const normalizedText = normalize(text);
+  return (
+    normalizedText.includes("bu baglanti sizi") ||
+    normalizedText.includes("disindaki bir siteye yonlendiriyor") ||
+    normalizedText.includes("corumhaber.net disindaki bir siteye")
+  );
+}
+
 function parseFeed(xml: string, feed: FeedConfig): NewsArticle[] {
   if (!/<(?:rss|feed|rdf:RDF)\b/i.test(xml)) {
     throw new Error("Kaynak RSS/Atom biçiminde yanıt vermedi");
@@ -445,7 +454,7 @@ export async function getArticleContent(rawUrl: string): Promise<ArticleDetail> 
       const plain = decodeEntities((match[1] ?? "").replace(/<[^>]*>/g, " "))
         .replace(/\s+/g, " ")
         .trim();
-      if (plain.length >= 25 && !list.includes(plain)) {
+      if (plain.length >= 25 && !isUnwantedParagraph(plain) && !list.includes(plain)) {
         list.push(plain);
       }
     }

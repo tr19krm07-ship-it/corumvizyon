@@ -65,7 +65,7 @@ const FEEDS: FeedConfig[] = [
   { id: "cumhuriyet", sourceId: "cumhuriyet", sourceName: "Cumhuriyet", feedName: "Ana Sayfa", url: "https://www.cumhuriyet.com.tr/rss" },
   { id: "haberturk", sourceId: "haberturk", sourceName: "Habertürk", feedName: "Haberler", url: "https://www.haberturk.com/rss" },
   { id: "yenisafak", sourceId: "yenisafak", sourceName: "Yeni Şafak", feedName: "Gündem", url: "https://www.yenisafak.com/rss?cat=gundem" },
-  { id: "turkiye-gazetesi", sourceId: "turkiye-gazetesi", sourceName: "Türkiye Gazetesi", feedName: "Gündem", url: "https://www.turkiyegazetesi.com.tr/rss/rss.xml" },
+  { id: "turkiye-haber-gazetesi", sourceId: "turkiye-haber-gazetesi", sourceName: "Türkiye Haber Gazetesi", feedName: "Gündem", url: "https://www.turkiyegazetesi.com.tr/feed" },
   { id: "indyturk", sourceId: "indyturk", sourceName: "Independent Türkçe", feedName: "Haberler", url: "https://www.indyturk.com/rss.xml" },
   { id: "gzt", sourceId: "gzt", sourceName: "GZT", feedName: "Haberler", url: "https://www.gzt.com/rss" },
   { id: "ensonhaber", sourceId: "ensonhaber", sourceName: "Ensonhaber", feedName: "Ana Sayfa", url: "https://www.ensonhaber.com/rss/ensonhaber.xml" },

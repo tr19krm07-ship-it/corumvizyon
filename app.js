@@ -28,6 +28,20 @@ const el = {
   errorBanner: document.getElementById("error-banner"),
   errorMessage: document.getElementById("error-message"),
   retryButton: document.getElementById("retry-button"),
+  sourceSection: document.getElementById("kaynaklar"),
+};
+
+window.togglePublishersSection = function () {
+  const sec = el.sourceSection || document.getElementById("kaynaklar");
+  if (!sec) return;
+  const isHidden = sec.hidden || sec.style.display === "none";
+  if (isHidden) {
+    sec.hidden = false;
+    sec.style.display = "";
+  } else {
+    sec.hidden = true;
+    sec.style.display = "none";
+  }
 };
 
 function escapeHtml(value) {

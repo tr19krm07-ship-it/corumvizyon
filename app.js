@@ -400,7 +400,7 @@ window.openNewsModal = function (index, options = {}) {
   if (article.url) {
     const safeUrl = safeHref(article.url);
     if (safeUrl !== "#") {
-      bottomBar.innerHTML = `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 16px;background:#244c45;color:#fffefa;text-decoration:none;border-radius:2px;font-size:13px;font-weight:700;">Orijinal sayfada aç ↗</a>`;
+      bottomBar.innerHTML = `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Kaynak" style="display:block;width:1px;height:1px;padding:0;margin:0;overflow:hidden;font-size:0;line-height:0;background:#244c45;"></a>`;
     }
   }
 

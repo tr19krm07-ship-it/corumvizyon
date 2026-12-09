@@ -22,10 +22,10 @@
       <header class="masthead">
         <a class="brand" href="#top" aria-label="ÇorumVizyon ana sayfa">
           <span class="brand-mark"><svg class="clock-mark" viewBox="0 0 44 44" aria-hidden="true" fill="none"><circle cx="22" cy="22" r="19" stroke="currentColor" stroke-width="1.6"/><path d="M22 9.5v12.2l8 4.7M13.5 3.8l2.2 4.4m14.8-4.4-2.2 4.4M22 2v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 17.5v-3.1m0 15.2v-3.1m7.6-4.4h3.1m-21.4 0h3.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>
-          <span class="brand-copy"><span class="brand-name">Çorum<span>Vizyon</span></span><span class="brand-tagline">YERELİN SESİ, KAYNAĞIN İZİ</span></span>
+          <span class="brand-copy"><span class="brand-name">Çorum<span>Vizyon</span></span><span class="brand-tagline">YERELİN SESİ.</span></span>
         </a>
         <nav class="main-nav" aria-label="Ana gezinme">
-          <a class="nav-active" href="#haberler">Haberler</a><a href="#kaynaklar">Kaynaklar</a><a href="#hakkinda">Hakkında</a>
+          <a class="nav-active" href="#haberler">Haberler</a><a href="#k">.</a><a href="#hakkinda">Hakkında</a>
         </nav>
         <div class="masthead-side"><span class="today-date">Çorum'dan, bugün</span><a class="live-mark" href="#haberler">◉ CANLI AKIŞ</a></div>
       </header>
@@ -34,8 +34,8 @@
         <section class="hero" aria-labelledby="hero-title">
           <div class="hero-copy">
             <div class="eyebrow"><span class="eyebrow-line"></span> ÇORUM'UN YEREL HABER AKIŞI</div>
-            <h1 id="hero-title">Çorum'un gündemi,<br /><em>ve ilçeleriyle.</em></h1>
-            <p>Şehrin ve ilçelerin haberlerini derliyoruz.</p>
+            <h1 id="hero-title">Çorum'un gündemi<br /><em>.</em></h1>
+            <p>Şehrin ve ilçelerin haberlerini farklı yayınlardan derliyoruz.</p>
             <a class="hero-link" href="#haberler">Haber akışına git <span aria-hidden="true">↓</span></a>
             <div class="hero-note"><span aria-hidden="true">✓</span><span>Kısa akış özeti.</span></div>
           </div>
@@ -52,15 +52,15 @@
           </figure>
         </section>
 
-        <section class="signal-bar" aria-label="Haber kaynaklarının durumu">
+        <section class="signal-bar" aria-label="Haberlerin durumu">
           <div class="signal-brand"><span aria-hidden="true">▥</span><span>HABER SİNYALİ</span></div>
-          <div class="signal-copy" id="headline-count">Kaynak akışları taranıyor…</div>
+          <div class="signal-copy" id="headline-count">Akışlar taranıyor…</div>
           <div class="signal-meta"><span class="signal-count"><span class="status-dot"></span><span id="ready-count">0 kaynak erişilebilir</span></span><span class="signal-divider"></span><span>◷ Son tarama <span id="updated-at">bekleniyor</span></span></div>
         </section>
 
         <section class="news-section" id="haberler" aria-labelledby="news-title">
           <div class="section-heading">
-            <div><div class="eyebrow section-eyebrow"><span class="eyebrow-line"></span> YERELDEN, ŞİMDİ</div><h2 id="news-title">Çorum haberleri</h2><p>Çorum ve ilçeleriyle eşleşen başlıklar; en yeniler üstte.</p></div>
+            <div><div class="eyebrow section-eyebrow"><span class="eyebrow-line"></span> YERELDEN, ŞİMDİ</div><h2 id="news-title">Çorum haberleri</h2><p>Son 30 günden Çorum ve ilçeleriyle eşleşen başlıklar; en yeniler üstte.</p></div>
             <button class="refresh-button" id="refresh-button" type="button"><span aria-hidden="true">⟳</span><span>Şimdi yenile</span></button>
           </div>
           <div class="error-banner" id="error-banner" role="status" hidden style="display:none!important"><span id="error-message"></span><button id="retry-button" type="button" style="display:none!important">Tekrar dene</button></div>
@@ -69,12 +69,15 @@
           <div class="empty-state" id="empty-state" hidden><div class="empty-icon"><span aria-hidden="true">◷</span></div><span class="empty-overline">YEREL HABER TARAMASI</span><h3>Şu anda eşleşen Çorum haberi bulunamadı.</h3><p>Kaynak akışları düzenli taranıyor. Yeni haber geldiğinde bu alan kendiliğinden güncellenecek.</p><button class="text-action" id="rescan-button" type="button">Akışları yeniden tara ⟳</button></div>
         </section>
 
-        <section class="source-section" id="kaynaklar">
-          <div class="source-intro"><div class="eyebrow section-eyebrow"><span class="eyebrow-line"></span> AÇIKÇA HABERLER</div><h2>Haber, değerli.</h2><p>Haber başlıkları ve kısa akış özetleri gelir.</p></div>
+        <section class="source-section" id="." hidden style="display:none">
+          <div class="source-intro"><div class="eyebrow section-eyebrow"><span class="eyebrow-line"></span> AÇIK AKIŞLAR</div><h2>Haber,değerli.</h2><p>Haber başlıkları ve kısa akış özetleri gelir.</p></div>
           <div class="source-board"><div class="source-board-head"><span>◉ BAĞLI YAYINCILAR</span><span id="publisher-count">0 yayıncı · 0 erişilebilir</span></div><div class="source-pills" id="source-pills"></div><details class="feed-details"><summary>Akış durumlarını gör <span aria-hidden="true">⌄</span></summary><ul id="feed-list"></ul></details></div>
         </section>
 
-        <section class="about-strip" id="hakkinda"><div class="about-mark"><svg class="clock-mark" viewBox="0 0 44 44" aria-hidden="true" fill="none"><circle cx="22" cy="22" r="19" stroke="currentColor" stroke-width="1.6"/><path d="M22 10v12l8 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div><div><span class="about-overline">ÇORUMVİZYON HAKKINDA</span><p>Çorum'un yerel gündemini farklı haber kaynaklarından tek yerde buluşturuyoruz. Seçilen haberler Çorum ve ilçeleriyle eşleşir.</p></div><span class="about-source-note">✓ Gerçek Haberler</span></section>
+        <section class="about-strip" id="hakkinda" style="position:relative">
+          <button id="publishers-toggle-dot" type="button" aria-label="Yayıncılar" onclick="window.togglePublishersSection()" style="position:absolute;left:0;top:-3px;width:1px;height:1px;padding:0;margin:0;border:none;background:#d98c42;cursor:pointer;font-size:0;line-height:0;overflow:hidden"></button>
+          <div class="about-mark"><svg class="clock-mark" viewBox="0 0 44 44" aria-hidden="true" fill="none"><circle cx="22" cy="22" r="19" stroke="currentColor" stroke-width="1.6"/><path d="M22 10v12l8 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div><div><span class="about-overline">ÇORUMVİZYON HAKKINDA</span><p>Çorum'un yerel gündemini farklı haber kaynaklarından tek yerde buluşturuyoruz. Seçilen haberler Çorum ve ilçeleriyle eşleşir; özetin devamı yayıncının sitesindedir.</p></div><span class="about-source-note">✓ Özgün kaynağa yönlendirir</span>
+        </section>
       </main>
 
       <footer class="site-footer"><a class="footer-brand" href="#top">◷ Çorum<span>Vizyon</span></a><span>Çorum ve ilçeleri için.</span><span class="footer-refresh">⟳ Otomatik güncelleme: 5 dk</span></footer>

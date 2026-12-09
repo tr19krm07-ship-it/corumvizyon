@@ -11,6 +11,7 @@ const state = {
 let currentItems = [];
 let refreshTimer = null;
 let countdownTimer = null;
+let pendingArticleId = null;
 
 const el = {
   newsContent: document.getElementById("news-content"),
@@ -45,6 +46,45 @@ function safeHref(url) {
   } catch {
     return "#";
   }
+}
+
+function slugifyTitle(title, id) {
+  const slug = String(title ?? "")
+    .toLocaleLowerCase("tr-TR")
+    .replaceAll("ğ", "g")
+    .replaceAll("ü", "u")
+    .replaceAll("ş", "s")
+    .replaceAll("ı", "i")
+    .replaceAll("ö", "o")
+    .replaceAll("ç", "c")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  const shortId = String(id ?? "").slice(0, 10);
+  return slug ? `${slug}-${shortId}` : shortId;
+}
+
+function getArticleSlug(item, index) {
+  return slugifyTitle(item?.title, item?.id || String(index));
+}
+
+function buildArticleUrl(item, index) {
+  const slug = encodeURIComponent(getArticleSlug(item, index));
+  return `/?haber=${slug}`;
+}
+
+function getArticleIdFromLocation() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qHaber = params.get("haber");
+    if (qHaber) return decodeURIComponent(qHaber);
+    if (window.location.hash && window.location.hash.startsWith("#haber=")) {
+      return decodeURIComponent(window.location.hash.slice(7));
+    }
+  } catch {
+    // yoksay
+  }
+  return null;
 }
 
 function formatDate(iso) {
@@ -171,7 +211,7 @@ function renderNewsView() {
 
   const lead = items[0];
   const rest = items.slice(1);
-  const leadHref = safeHref(lead.url);
+  const leadHref = buildArticleUrl(lead, 0);
 
   const leadHtml = `
     <article class="featured-story">
@@ -198,7 +238,7 @@ function renderNewsView() {
     .map((item, idx) => {
       const actualIdx = idx + 1;
       const num = String(actualIdx + 1).padStart(2, "0");
-      const href = safeHref(item.url);
+      const href = buildArticleUrl(item, actualIdx);
       return `
         <article class="story-row">
           <span class="row-index">${num}</span>
@@ -234,6 +274,20 @@ function renderNewsView() {
       </div>
     </div>
   `;
+
+  if (pendingArticleId) {
+    const targetId = pendingArticleId;
+    const foundIdx = currentItems.findIndex(
+      (it, idx) =>
+        String(it.id) === targetId ||
+        getArticleSlug(it, idx) === targetId ||
+        getArticleSlug(it, idx).endsWith(`-${targetId}`),
+    );
+    if (foundIdx !== -1) {
+      pendingArticleId = null;
+      window.openNewsModal(foundIdx, { pushUrl: false });
+    }
+  }
 }
 
 function scheduleNextPoll() {
@@ -274,17 +328,42 @@ async function loadNews({ force = false, silent = false } = {}) {
   }
 }
 
-window.closeNewsModal = function () {
+function removeModalDomOnly() {
   const modal = document.getElementById("cv-dynamic-modal");
   if (modal) modal.remove();
   document.body.style.overflow = "";
+}
+
+window.closeNewsModal = function (options = {}) {
+  const { updateUrl = true } = options;
+  removeModalDomOnly();
+  if (updateUrl && window.location.search.includes("haber=")) {
+    try {
+      window.history.pushState({}, "", "/");
+    } catch {
+      window.location.href = "/";
+    }
+  }
 };
 
-window.openNewsModal = function (index) {
+window.openNewsModal = function (index, options = {}) {
+  const { pushUrl = true } = options;
   const article = currentItems[index];
   if (!article) return false;
 
-  window.closeNewsModal();
+  removeModalDomOnly();
+
+  if (pushUrl) {
+    try {
+      window.history.pushState(
+        { articleId: article.id, index },
+        "",
+        buildArticleUrl(article, index),
+      );
+    } catch {
+      // yoksay
+    }
+  }
 
   const overlay = document.createElement("div");
   overlay.id = "cv-dynamic-modal";
@@ -379,6 +458,23 @@ window.openNewsModal = function (index) {
   return false;
 };
 
+window.addEventListener("popstate", () => {
+  const targetId = getArticleIdFromLocation();
+  if (!targetId) {
+    window.closeNewsModal({ updateUrl: false });
+    return;
+  }
+  const foundIdx = currentItems.findIndex(
+    (it, idx) =>
+      String(it.id) === targetId ||
+      getArticleSlug(it, idx) === targetId ||
+      getArticleSlug(it, idx).endsWith(`-${targetId}`),
+  );
+  if (foundIdx !== -1) {
+    window.openNewsModal(foundIdx, { pushUrl: false });
+  }
+});
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     window.closeNewsModal();
@@ -396,6 +492,8 @@ el.rescanButton?.addEventListener("click", () => {
 el.retryButton?.addEventListener("click", () => {
   void loadNews({ force: true });
 });
+
+pendingArticleId = getArticleIdFromLocation();
 
 countdownTimer = setInterval(() => {
   if (el.updatedAt && state.updatedAt) {

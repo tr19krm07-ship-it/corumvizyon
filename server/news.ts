@@ -209,4 +209,332 @@ function safeArticleUrl(value: string): string | null {
 }
 
 function extractBalancedDiv(html: string, pattern: RegExp): string | null {
-  const startMatch = html.
+  const startMatch = html.match(pattern);
+  if (!startMatch || startMatch.index === undefined) return null;
+
+  const startIndex = startMatch.index;
+  const tagRegex = /<\/?div\b[^>]*>/gi;
+  tagRegex.lastIndex = startIndex;
+
+  let depth = 0;
+  let contentStart = -1;
+  let match: RegExpExecArray | null;
+
+  while ((match = tagRegex.exec(html)) !== null) {
+    const token = match[0].toLowerCase();
+    if (token.startsWith("</div")) {
+      depth -= 1;
+      if (depth === 0) {
+        return html.slice(contentStart, match.index);
+      }
+    } else {
+      depth += 1;
+      if (contentStart === -1) {
+        contentStart = match.index + match[0].length;
+      }
+    }
+  }
+
+  return null;
+}
+
+function isUnwantedParagraph(text: string): boolean {
+  const normalizedText = normalize(text);
+  return (
+    normalizedText.includes("bu baglanti sizi") ||
+    normalizedText.includes("disindaki bir siteye yonlendiriyor") ||
+    normalizedText.includes("corumhaber.net disindaki bir siteye")
+  );
+}
+
+function parseFeed(xml: string, feed: FeedConfig): NewsArticle[] {
+  if (!/<(?:rss|feed|rdf:RDF)\b/i.test(xml)) {
+    throw new Error("Kaynak RSS/Atom biçiminde yanıt vermedi");
+  }
+  const itemMatches = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item\s*>/gi)];
+  const atomMatches = itemMatches.length ? [] : [...xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry\s*>/gi)];
+  const blocks = (itemMatches.length ? itemMatches : atomMatches).slice(0, MAX_ITEMS_PER_FEED);
+  const articles: NewsArticle[] = [];
+
+  for (const match of blocks) {
+    const block = match[1] ?? "";
+    const title = textFromMarkup(getTag(block, ["title"]));
+    const rawSummary = getTag(block, ["description", "summary", "content:encoded", "content"]);
+    const summary = textFromMarkup(rawSummary).slice(0, 260);
+    const url = safeArticleUrl(parseLink(block));
+    if (!title || !url || !isCorumStory(title, summary, feed.sourceId)) continue;
+
+    const publishedAt = parseDate(block);
+    if (publishedAt && Date.now() - new Date(publishedAt).getTime() > MAX_ARTICLE_AGE_MS) continue;
+    const id = createHash("sha1").update(`${feed.sourceId}|${url}`).digest("hex");
+    articles.push({
+      id,
+      feedId: feed.id,
+      title: title.slice(0, 240),
+      summary,
+      url,
+      sourceId: feed.sourceId,
+      sourceName: feed.sourceName,
+      category: getCategory(`${title} ${summary}`),
+      publishedAt,
+    });
+  }
+  return articles;
+}
+
+async function fetchFeed(feed: FeedConfig): Promise<{ items: NewsArticle[]; status: FeedStatus }> {
+  const checkedAt = new Date().toISOString();
+  try {
+    const response = await fetch(feed.url, {
+      headers: {
+        Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5",
+        "User-Agent": "CorumVizyon/1.0 (+https://corumvizyon.local; RSS reader)",
+      },
+      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const xml = await response.text();
+    if (xml.length > MAX_FEED_BYTES) throw new Error("RSS yanıtı izin verilen boyutu aştı");
+    const items = parseFeed(xml, feed);
+    return {
+      items,
+      status: {
+        id: feed.id,
+        sourceId: feed.sourceId,
+        sourceName: feed.sourceName,
+        feedName: feed.feedName,
+        ok: true,
+        stale: false,
+        message: items.length ? `${items.length} haber` : "Akış erişilebilir; eşleşme yok",
+        checkedAt,
+        itemCount: items.length,
+      },
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Kaynak okunamadı";
+    const readable = message.includes("HTTP 403")
+      ? "Kaynak erişimi reddetti (403)"
+      : message.includes("HTTP 404")
+        ? "RSS adresi bulunamadı (404)"
+        : message.includes("aborted") || message.includes("timed out")
+          ? "Kaynak zaman aşımına uğradı"
+          : message.slice(0, 90);
+    return {
+      items: [],
+      status: {
+        id: feed.id,
+        sourceId: feed.sourceId,
+        sourceName: feed.sourceName,
+        feedName: feed.feedName,
+        ok: false,
+        stale: false,
+        message: readable,
+        checkedAt,
+        itemCount: 0,
+      },
+    };
+  }
+}
+
+async function refreshNews(force = false): Promise<NewsResponse> {
+  const now = Date.now();
+  const minWait = force ? MANUAL_REFRESH_GUARD_MS : REFRESH_INTERVAL_MS;
+  if (cacheReady && now - lastAttemptAt < minWait) return cache;
+  if (inFlight) return inFlight;
+
+  lastAttemptAt = now;
+  inFlight = (async () => {
+    const results = await Promise.all(FEEDS.map(fetchFeed));
+    const previousItemsByFeed = new Map<string, NewsArticle[]>();
+    for (const feed of FEEDS) {
+      previousItemsByFeed.set(
+        feed.id,
+        cache.items.filter((item) => item.feedId === feed.id),
+      );
+    }
+
+    const nextItems: NewsArticle[] = [];
+    const nextStatuses: FeedStatus[] = [];
+    results.forEach((result, index) => {
+      const feed = FEEDS[index];
+      const status = result.status;
+      if (status.ok) {
+        nextItems.push(...result.items);
+      } else {
+        const staleItems = previousItemsByFeed.get(feed.id) ?? [];
+        nextItems.push(...staleItems);
+        status.stale = staleItems.length > 0;
+        status.itemCount = staleItems.length;
+        if (status.stale) status.message += " · önceki haberler gösteriliyor";
+      }
+      nextStatuses.push(status);
+    });
+
+    const unique = new Map<string, NewsArticle>();
+    for (const item of nextItems) {
+      const key = item.url.replace(/\/$/, "").toLowerCase();
+      if (!unique.has(key)) unique.set(key, item);
+    }
+    const items = [...unique.values()].sort((a, b) => {
+      const aDate = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
+      const bDate = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
+      return bDate - aDate;
+    });
+
+    cache = {
+      items,
+      sources: nextStatuses,
+      updatedAt: new Date().toISOString(),
+      refreshIntervalMs: REFRESH_INTERVAL_MS,
+    };
+    cacheReady = true;
+    return cache;
+  })().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+export async function getNews(force = false): Promise<NewsResponse> {
+  return refreshNews(force);
+}
+
+export async function getArticleContent(rawUrl: string): Promise<ArticleDetail> {
+  const safeUrl = safeArticleUrl(rawUrl);
+  if (!safeUrl) {
+    throw new Error("Geçersiz haber adresi");
+  }
+
+  const response = await fetch(safeUrl, {
+    headers: {
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8",
+      "User-Agent": "Mozilla/5.0 (Windows NT 6.1; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36",
+    },
+    signal: AbortSignal.timeout(ARTICLE_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Kaynak sayfa yanıtı: HTTP ${response.status}`);
+  }
+
+  const html = await response.text();
+  if (html.length > MAX_ARTICLE_BYTES) {
+    throw new Error("Kaynak sayfa boyutu çok büyük");
+  }
+
+  const cleaned = html.replace(
+    /<(script|style|noscript|svg|iframe|header|footer|nav|aside|form|button)\b[^>]*>[\s\S]*?<\/\1>/gi,
+    " ",
+  );
+
+  const semanticBlock =
+    cleaned.match(/<(?:article|main)\b[^>]*>([\s\S]*?)<\/(?:article|main)>/i)?.[1] ?? null;
+
+  const balancedDiv =
+    extractBalancedDiv(
+      cleaned,
+      /<div\b[^>]*(?:class|id)=["'][^"']*(?:haber-detay|haber_detay|article-body|article-content|news-detail|detail-content|icerik-detay|yazi-icerik|post-content|entry-content)[^"']*["'][^>]*>/i,
+    ) ??
+    extractBalancedDiv(
+      cleaned,
+      /<div\b[^>]*(?:class|id)=["'][^"']*(?:haber|article|detay|content|icerik|post|story|news)[^"']*["'][^>]*>/i,
+    );
+
+  const scopeHtml =
+    (balancedDiv && balancedDiv.length > 300 ? balancedDiv : null) ??
+    (semanticBlock && semanticBlock.length > 300 ? semanticBlock : null) ??
+    cleaned;
+
+  const collectParagraphs = (sourceHtml: string): string[] => {
+    const list: string[] = [];
+    for (const match of sourceHtml.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
+      const plain = decodeEntities((match[1] ?? "").replace(/<[^>]*>/g, " "))
+        .replace(/\s+/g, " ")
+        .trim();
+      if (plain.length >= 25 && !isUnwantedParagraph(plain) && !list.includes(plain)) {
+        list.push(plain);
+      }
+    }
+    return list;
+  };
+
+  let paragraphs = collectParagraphs(scopeHtml);
+  if (paragraphs.length < 3 && scopeHtml !== cleaned) {
+    const fallbackParagraphs = collectParagraphs(cleaned);
+    if (fallbackParagraphs.length > paragraphs.length) {
+      paragraphs = fallbackParagraphs;
+    }
+  }
+
+  const blockedImageUrls = new Set([
+    "https://www.corumtime.com/uploads/2026.03/901eab25-7c5d-47b7-ab38-435b4f69b280.jpg",
+    "https://www.corumtime.com/uploads/2026.03/dcc2bc17-091d-48d4-af2d-6d0309a58a6e.jpg",
+    "https://www.corumtime.com/uploads/2026.03/74688e8f-5c37-47ea-b7db-3fc25403b173.jpg",
+    "https://www.corumtime.com/uploads/2026.03/c8b77eaa-aa39-492a-af62-192ef9775d4a.jpg",
+    "https://corumhabernet.teimg.com/crop/250x150/corumhaber-net/uploads/2026/12/2026/whatsapp-image-2026-12-08-at-112207.jpeg",
+    "https://corumhabernet.teimg.com/crop/250x150/corumhaber-net/uploads/2026/12/2026/dsiii.webp",
+    "https://corumhabernet.teimg.com/crop/250x150/corumhaber-net/uploads/2023/06/users/crmhbr-4.webp",
+  ]);
+
+  const adWords = [
+    "logo", "icon", "avatar", "sprite", "pixel", "1x1", "reklam", "banner",
+    "sponsor", "advert", "ad-", "/ads/", "_ads", "popup", "pop-up", "gif",
+    "uyku", "dunyasi", "dunyas", "epilasyon", "gross", "hali", "yikama",
+    "temizlik", "lazer", "salon", "365", "0364", "0545", "kampanya", "indirim",
+    "firsat", "fiyat", "iletisim", "randevu", "/crop/250x150/", "/users/",
+  ];
+
+  const isAdImage = (urlStr: string, tagStr = ""): boolean => {
+    if (blockedImageUrls.has(urlStr)) return true;
+    const combined = `${urlStr} ${tagStr}`.toLowerCase();
+    if (combined.endsWith(".svg") || combined.endsWith(".gif")) return true;
+    return adWords.some((word) => combined.includes(word));
+  };
+
+  const images: string[] = [];
+
+  const ogMatch =
+    html.match(/<meta\b[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["'][^>]*>/i) ??
+    html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*property=["']og:image["'][^>]*>/i);
+
+  if (ogMatch?.[1]) {
+    try {
+      const ogUrl = safeArticleUrl(new URL(decodeEntities(ogMatch[1]), safeUrl).toString());
+      if (ogUrl && !isAdImage(ogUrl) && !images.includes(ogUrl)) {
+        images.push(ogUrl);
+      }
+    } catch {
+      // Hatalı URL'yi atla
+    }
+  }
+
+  for (const match of scopeHtml.matchAll(/<img\b([^>]*)>/gi)) {
+    const attrs = match[1] ?? "";
+    const srcMatch = attrs.match(/\b(?:data-src|data-lazy-src|src)=["']([^"']+)["']/i);
+    const candidateRaw = decodeEntities(srcMatch?.[1] ?? "").trim();
+    if (!candidateRaw || candidateRaw.startsWith("data:")) continue;
+    if (isAdImage(candidateRaw, attrs)) continue;
+
+    try {
+      const resolved = safeArticleUrl(new URL(candidateRaw, safeUrl).toString());
+      if (resolved && !isAdImage(resolved) && !images.includes(resolved)) {
+        images.push(resolved);
+      }
+    } catch {
+      // Hatalı görsel URL'lerini atla
+    }
+  }
+
+  return {
+    paragraphs: paragraphs.slice(0, 80),
+    images: images.slice(0, 5),
+  };
+}
+
+const pollTimer = setInterval(() => {
+  void refreshNews(false);
+}, REFRESH_INTERVAL_MS);
+pollTimer.unref();
+
+void refreshNews(false);

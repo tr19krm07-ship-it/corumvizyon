@@ -1,109 +1,534 @@
-<!doctype html>
-<html lang="tr">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#183b35" />
-    <meta name="description" content="Çorum ve ilçelerinden haber başlıkları, kısa özetler." />
-    <title>ÇorumVizyon | Çorum Haberleri</title>
-    <link rel="stylesheet" href="/style.css" />
-    <script src="/app.js" defer></script>
-  </head>
-  <body>
-    <div class="site-shell" id="top">
-      <div class="topline">
-        <div class="topline-inner">
-          <span class="topline-location"><span aria-hidden="true">⌖</span> ÇORUM, TÜRKİYE</span>
-          <span class="topline-message">Merkez ve 13 ilçeden haberler</span>
-          <span class="topline-status"><span class="status-dot"></span> 5 dakikada bir güncellenir</span>
-        </div>
-      </div>
+const state = {
+  items: [],
+  sources: [],
+  updatedAt: null,
+  refreshIntervalMs: 300000,
+  loading: false,
+  refreshing: false,
+  error: "",
+};
 
-      <header class="masthead">
-        <a class="brand" href="#top" aria-label="ÇorumVizyon ana sayfa">
-          <span class="brand-mark"><svg class="clock-mark" viewBox="0 0 44 44" aria-hidden="true" fill="none"><circle cx="22" cy="22" r="19" stroke="currentColor" stroke-width="1.6"/><path d="M22 9.5v12.2l8 4.7M13.5 3.8l2.2 4.4m14.8-4.4-2.2 4.4M22 2v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 17.5v-3.1m0 15.2v-3.1m7.6-4.4h3.1m-21.4 0h3.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>
-          <span class="brand-copy"><span class="brand-name">Çorum<span>Vizyon</span></span><span class="brand-tagline">YERELİN SESİ.</span></span>
-        </a>
-        <nav class="main-nav" aria-label="Ana gezinme">
-          <a class="nav-active" href="#haberler">Haberler</a><a href="#kaynaklar" onclick="window.togglePublishersSection()">.</a><a href="#hakkinda">Hakkında</a>
-        </nav>
-        <div class="masthead-side"><span class="today-date">Çorum'dan, bugün</span><a class="live-mark" href="#haberler">◉ CANLI AKIŞ</a></div>
-      </header>
+let currentItems = [];
+let refreshTimer = null;
+let countdownTimer = null;
+let pendingArticleId = null;
 
-      <main>
-        <section class="hero" aria-labelledby="hero-title">
-          <div class="hero-copy">
-            <div class="eyebrow"><span class="eyebrow-line"></span> ÇORUM'UN YEREL HABER AKIŞI</div>
-            <h1 id="hero-title">Çorum'un gündemi<br /><em>.</em></h1>
-            <p>Şehrin ve ilçelerin haberlerini derliyoruz.</p>
-            <a class="hero-link" href="#haberler">Haber akışına git <span aria-hidden="true">↓</span></a>
-            <div class="hero-note"><span aria-hidden="true">✓</span><span>Kısa akış özeti.</span></div>
-          </div>
-          <figure class="hero-visual" aria-label="Çorum saat kulesinden esinlenen çizim">
-            <svg class="city-art" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-              <defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b6c7a5" stop-opacity=".42"/><stop offset="1" stop-color="#183b35" stop-opacity=".16"/></linearGradient></defs>
-              <path fill="url(#sky)" d="M0 0h640v400H0z"/><path fill="#183b35" fill-opacity=".46" d="M0 328h74v-65h55v65h34v-88h80v88h33V210h18v-48h17v-42h18v42h17v48h17v118h38v-76h62v76h28v-53h77v53h39v72H0z"/>
-              <path fill="#f0bf79" fill-opacity=".58" d="M276 210h88v-48h-12v-42h-64v42h-12zm22-58a22 22 0 1 1 44 0 22 22 0 0 1-44 0"/>
-              <circle cx="320" cy="152" r="17" fill="none" stroke="#fffefa" stroke-opacity=".72" stroke-width="2"/><path d="M320 140v12l8 5" fill="none" stroke="#fffefa" stroke-opacity=".72" stroke-width="2" stroke-linecap="round"/>
-            </svg>
-            <div class="photo-shade"></div>
-            <figcaption><span class="photo-caption">ZAMANIN İZİNDE</span><span class="photo-title">Çorum, her gün yeni bir hikâye.</span></figcaption>
-            <span class="hero-stamp"><svg class="clock-mark" viewBox="0 0 44 44" aria-hidden="true" fill="none"><circle cx="22" cy="22" r="19" stroke="currentColor" stroke-width="1.6"/><path d="M22 10v12l8 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>ÇORUM<br />MERKEZ</span></span>
-          </figure>
-        </section>
+const el = {
+  newsContent: document.getElementById("news-content"),
+  loadingState: document.getElementById("loading-state"),
+  emptyState: document.getElementById("empty-state"),
+  rescanButton: document.getElementById("rescan-button"),
+  refreshButton: document.getElementById("refresh-button"),
+  headlineCount: document.getElementById("headline-count"),
+  readyCount: document.getElementById("ready-count"),
+  updatedAt: document.getElementById("updated-at"),
+  publisherCount: document.getElementById("publisher-count"),
+  sourcePills: document.getElementById("source-pills"),
+  feedList: document.getElementById("feed-list"),
+  errorBanner: document.getElementById("error-banner"),
+  errorMessage: document.getElementById("error-message"),
+  retryButton: document.getElementById("retry-button"),
+  sourceSection: document.getElementById(".") || document.getElementById("kaynaklar"),
+};
 
-        <section class="signal-bar" aria-label="Haberlerin durumu">
-          <div class="signal-brand"><span aria-hidden="true">▥</span><span>HABER SİNYALİ</span></div>
-          <div class="signal-copy" id="headline-count">Akışlar taranıyor…</div>
-          <div class="signal-meta"><span class="signal-count"><span class="status-dot"></span><span id="ready-count">0 kaynak erişilebilir</span></span><span class="signal-divider"></span><span>◷ Son tarama <span id="updated-at">bekleniyor</span></span></div>
-        </section>
+function getSourceSection() {
+  return document.getElementById(".") || document.getElementById("kaynaklar") || el.sourceSection;
+}
 
-        <section class="news-section" id="haberler" aria-labelledby="news-title">
-          <div class="section-heading">
-            <div><div class="eyebrow section-eyebrow"><span class="eyebrow-line"></span> YERELDEN, ŞİMDİ</div><h2 id="news-title">Çorum haberleri</h2><p>Son 30 günden Çorum ve ilçeleriyle eşleşen başlıklar; en yeniler üstte.</p></div>
-            <button class="refresh-button" id="refresh-button" type="button"><span aria-hidden="true">⟳</span><span>Şimdi yenile</span></button>
-          </div>
-          <div class="error-banner" id="error-banner" role="status" hidden style="display:none!important"><span id="error-message"></span><button id="retry-button" type="button" style="display:none!important">Tekrar dene</button></div>
-          <div class="loading-grid" id="loading-state" aria-label="Haberler yükleniyor"><div class="loading-lead"></div><div class="loading-side"><i></i><i></i><i></i></div></div>
-          <div id="news-content" hidden></div>
-          <div class="empty-state" id="empty-state" hidden><div class="empty-icon"><span aria-hidden="true">◷</span></div><span class="empty-overline">YEREL HABER TARAMASI</span><h3>Şu anda eşleşen Çorum haberi bulunamadı.</h3><p>Kaynak akışları düzenli taranıyor. Yeni haber geldiğinde bu alan kendiliğinden güncellenecek.</p><button class="text-action" id="rescan-button" type="button">Akışları yeniden tara ⟳</button></div>
-        </section>
+window.togglePublishersSection = function () {
+  const sec = getSourceSection();
+  if (!sec) return;
+  const isHidden = sec.hidden || getComputedStyle(sec).display === "none";
+  if (isHidden) {
+    sec.hidden = false;
+    sec.style.setProperty("display", "block", "important");
+  } else {
+    sec.hidden = true;
+    sec.style.setProperty("display", "none", "important");
+  }
+};
 
-        <section class="source-section" id="kaynaklar" hidden style="display:none">
-          <div class="source-intro"><div class="eyebrow section-eyebrow"><span class="eyebrow-line"></span> AÇIK AKIŞLAR</div><h2>Haber,değerli.</h2><p>Haber başlıkları ve kısa akış özetleri gelir.</p></div>
-          <div class="source-board"><div class="source-board-head"><span>◉ BAĞLI YAYINCILAR</span><span id="publisher-count">0 yayıncı · 0 erişilebilir</span></div><div class="source-pills" id="source-pills"></div><details class="feed-details"><summary>Akış durumlarını gör <span aria-hidden="true">⌄</span></summary><ul id="feed-list"></ul></details></div>
-        </section>
+document.querySelectorAll('a[href="#k"], a[href="#kaynaklar"]').forEach((link) => {
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    window.togglePublishersSection();
+    const sec = getSourceSection();
+    if (sec && !sec.hidden) {
+      sec.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+});
 
-        <section class="about-strip" id="hakkinda" style="position:relative">
-          <button id="publishers-toggle-dot" type="button" aria-label="Yayıncılar" onclick="window.togglePublishersSection()" style="position:absolute;left:0;top:-3px;width:1px;height:1px;padding:0;margin:0;border:none;background:#d98c42;cursor:pointer;font-size:0;line-height:0;overflow:hidden"></button>
-          <div class="about-mark"><svg class="clock-mark" viewBox="0 0 44 44" aria-hidden="true" fill="none"><circle cx="22" cy="22" r="19" stroke="currentColor" stroke-width="1.6"/><path d="M22 10v12l8 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div><div><span class="about-overline">ÇORUMVİZYON HAKKINDA</span><p>Çorum'un yerel gündemini farklı haber kaynaklarından tek yerde buluşturuyoruz. Seçilen haberler Çorum ve ilçeleriyle eşleşir.</p></div><span class="about-source-note">✓ Gerçek Haberler</span>
-        </section>
-      </main>
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
 
-      <footer class="site-footer"><a class="footer-brand" href="#top">◷ Çorum<span>Vizyon</span></a><span>Çorum ve ilçeleri için.</span><span class="footer-refresh">⟳ Otomatik güncelleme: 5 dk</span></footer>
-    </div>
-          <div class="news-modal" id="news-modal" hidden>
-      <div class="news-modal-backdrop" id="modal-backdrop"></div>
-      <div class="news-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <div class="news-modal-header">
-          <div class="news-modal-meta">
-            <span class="story-category"><span></span><span id="modal-category"></span></span>
-            <span class="story-time" id="modal-date"></span>
-          </div>
-          <button class="news-modal-close" id="modal-close" type="button" aria-label="Pencereyi kapat">✕</button>
-        </div>
-        <div class="news-modal-body">
-          <h2 id="modal-title"></h2>
-          <p class="news-modal-summary" id="modal-summary"></p>
-        </div>
-        <div class="news-modal-footer">
-          <span class="source-byline">
-            <span class="source-monogram" id="modal-monogram"></span>
-            <span id="modal-source"></span>
+function safeHref(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : "#";
+  } catch {
+    return "#";
+  }
+}
+
+function slugifyTitle(title, id) {
+  const slug = String(title ?? "")
+    .toLocaleLowerCase("tr-TR")
+    .replaceAll("ğ", "g")
+    .replaceAll("ü", "u")
+    .replaceAll("ş", "s")
+    .replaceAll("ı", "i")
+    .replaceAll("ö", "o")
+    .replaceAll("ç", "c")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  const shortId = String(id ?? "").slice(0, 10);
+  return slug ? `${slug}-${shortId}` : shortId;
+}
+
+function getArticleSlug(item, index) {
+  return slugifyTitle(item?.title, item?.id || String(index));
+}
+
+function buildArticleUrl(item, index) {
+  const slug = encodeURIComponent(getArticleSlug(item, index));
+  return `/?haber=${slug}`;
+}
+
+function getArticleIdFromLocation() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qHaber = params.get("haber");
+    if (qHaber) return decodeURIComponent(qHaber);
+    if (window.location.hash && window.location.hash.startsWith("#haber=")) {
+      return decodeURIComponent(window.location.hash.slice(7));
+    }
+  } catch {
+    // yoksay
+  }
+  return null;
+}
+
+function formatDate(iso) {
+  if (!iso) return "Saat bilgisi yok";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Saat bilgisi yok";
+  return new Intl.DateTimeFormat("tr-TR", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function formatRelative(iso) {
+  if (!iso) return "bekleniyor";
+  const diffSec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 15) return "az önce";
+  if (diffSec < 60) return `${diffSec} sn önce`;
+  const min = Math.floor(diffSec / 60);
+  if (min < 60) return `${min} dk önce`;
+  const hr = Math.floor(min / 60);
+  return `${hr} sa ${min % 60} dk önce`;
+}
+
+function monogram(name) {
+  const clean = String(name ?? "").trim();
+  return clean ? clean.charAt(0).toLocaleUpperCase("tr-TR") : "Ç";
+}
+
+function setBoxVisible(node, visible) {
+  if (!node) return;
+  node.hidden = !visible;
+  node.style.display = visible ? "" : "none";
+}
+
+function renderSignalAndSources() {
+  const items = state.items;
+  const sources = state.sources;
+
+  if (el.headlineCount) {
+    if (state.refreshing && !items.length) {
+      el.headlineCount.textContent = "Akışlar taranıyor…";
+    } else if (items.length) {
+      el.headlineCount.textContent = `${items.length} güncel başlık listeleniyor.`;
+    } else {
+      el.headlineCount.textContent = "Eşleşen başlık bulunamadı.";
+    }
+  }
+
+  const uniqueSources = new Map();
+  for (const s of sources) {
+    const prev = uniqueSources.get(s.sourceId);
+    if (!prev || (!prev.ok && s.ok)) {
+      uniqueSources.set(s.sourceId, s);
+    }
+  }
+  const pubList = [...uniqueSources.values()];
+  const okPubs = pubList.filter((s) => s.ok).length;
+
+  if (el.readyCount) {
+    el.readyCount.textContent = `${okPubs}/${pubList.length || 0} akış aktif`;
+  }
+  if (el.updatedAt) {
+    el.updatedAt.textContent = formatRelative(state.updatedAt);
+  }
+  if (el.publisherCount) {
+    el.publisherCount.textContent = `${pubList.length} yayıncı · ${okPubs} aktif`;
+  }
+
+  if (el.sourcePills) {
+    el.sourcePills.innerHTML = pubList
+      .map(
+        (s) => `
+          <span class="publisher-pill${s.ok ? "" : " offline"}">
+            <span class="status-dot"></span>
+            <span>${escapeHtml(s.sourceName)}</span>
           </span>
-          <a class="read-source-btn" id="modal-link" href="#" target="_blank" rel="noopener noreferrer">Orijinal kaynakta tamamını oku ↗</a>
-        </div>
+        `,
+      )
+      .join("");
+  }
+
+  if (el.feedList) {
+    el.feedList.innerHTML = sources
+      .map(
+        (s) => `
+          <li>
+            <div>
+              <strong>${escapeHtml(s.sourceName)}</strong> · ${escapeHtml(s.feedName)}
+              <small>${escapeHtml(s.message)}</small>
+            </div>
+            <span class="${s.ok ? "feed-ok" : "feed-error"}">${s.ok ? "Aktif" : "Hata"}</span>
+          </li>
+        `,
+      )
+      .join("");
+  }
+
+  if (el.refreshButton) {
+    el.refreshButton.disabled = state.refreshing;
+    el.refreshButton.classList.toggle("is-refreshing", state.refreshing);
+  }
+}
+
+function renderNewsView() {
+  renderSignalAndSources();
+
+  const items = state.items;
+  currentItems = items;
+
+  const showLoading = state.loading && !items.length;
+  const showEmpty = !showLoading && items.length === 0;
+  const showContent = !showLoading && items.length > 0;
+
+  setBoxVisible(el.loadingState, showLoading);
+  setBoxVisible(el.emptyState, showEmpty);
+  setBoxVisible(el.newsContent, showContent);
+
+  if (!showContent || !el.newsContent) {
+    if (el.newsContent) el.newsContent.innerHTML = "";
+    return;
+  }
+
+  const lead = items[0];
+  const rest = items.slice(1);
+  const leadHref = buildArticleUrl(lead, 0);
+
+  const leadHtml = `
+    <article class="featured-story">
+      <div class="featured-topline">
+        <span class="story-category"><span></span>${escapeHtml(lead.category || "Gündem")}</span>
+        <span class="story-time">◷ ${escapeHtml(formatDate(lead.publishedAt))}</span>
+      </div>
+      <h3>
+        <a href="${escapeHtml(leadHref)}" onclick="return window.openNewsModal(0)">${escapeHtml(lead.title)}</a>
+      </h3>
+      ${lead.summary ? `<p>${escapeHtml(lead.summary)}</p>` : ""}
+      <span class="feature-index" aria-hidden="true">01</span>
+      <div class="story-footer">
+        <span class="source-byline">
+          <span class="source-monogram">${escapeHtml(monogram(lead.sourceName))}</span>
+          <span>${escapeHtml(lead.sourceName || "")}</span>
+        </span>
+        <a class="read-source" href="${escapeHtml(leadHref)}" onclick="return window.openNewsModal(0)">Haberi oku →</a>
+      </div>
+    </article>
+  `;
+
+  const rowsHtml = rest
+    .map((item, idx) => {
+      const actualIdx = idx + 1;
+      const num = String(actualIdx + 1).padStart(2, "0");
+      const href = buildArticleUrl(item, actualIdx);
+      return `
+        <article class="story-row">
+          <span class="row-index">${num}</span>
+          <div class="row-content">
+            <div class="row-meta">
+              <span>${escapeHtml(item.category || "Gündem")}</span>
+              <i></i>
+              <span>${escapeHtml(formatDate(item.publishedAt))}</span>
+            </div>
+            <h3>
+              <a href="${escapeHtml(href)}" onclick="return window.openNewsModal(${actualIdx})">${escapeHtml(item.title)}</a>
+            </h3>
+            ${item.summary ? `<p>${escapeHtml(item.summary)}</p>` : ""}
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  const endCardHtml = `
+    <div class="list-end-card">
+      <span>◷</span>
+      <span>Toplam ${items.length} başlık listelendi · Yeni haberler otomatik eklenir.</span>
+    </div>
+  `;
+
+  el.newsContent.innerHTML = `
+    <div class="news-layout">
+      ${leadHtml}
+      <div class="story-list">
+        ${rowsHtml}
+        ${endCardHtml}
       </div>
     </div>
-  </body>
-</html>
+  `;
+
+  if (pendingArticleId) {
+    const targetId = pendingArticleId;
+    const foundIdx = currentItems.findIndex(
+      (it, idx) =>
+        String(it.id) === targetId ||
+        getArticleSlug(it, idx) === targetId ||
+        getArticleSlug(it, idx).endsWith(`-${targetId}`),
+    );
+    if (foundIdx !== -1) {
+      pendingArticleId = null;
+      window.openNewsModal(foundIdx, { pushUrl: false });
+    }
+  }
+}
+
+function scheduleNextPoll() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  const delay = Math.max(15000, state.refreshIntervalMs || 300000);
+  refreshTimer = setTimeout(() => {
+    void loadNews({ force: false, silent: true });
+  }, delay);
+}
+
+async function loadNews({ force = false, silent = false } = {}) {
+  if (state.refreshing) return;
+  state.refreshing = true;
+  if (!state.items.length && !silent) state.loading = true;
+  renderNewsView();
+
+  try {
+    const endpoint = force ? "/api/news?refresh=1" : "/api/news";
+    const response = await fetch(endpoint, { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || `Sunucu hatası (${response.status})`);
+    }
+    state.items = Array.isArray(data.items) ? data.items : [];
+    state.sources = Array.isArray(data.sources) ? data.sources : [];
+    state.updatedAt = data.updatedAt ?? null;
+    if (typeof data.refreshIntervalMs === "number" && data.refreshIntervalMs > 0) {
+      state.refreshIntervalMs = data.refreshIntervalMs;
+    }
+    state.error = "";
+  } catch (err) {
+    state.error = err instanceof Error ? err.message : "Haberler alınamadı.";
+  } finally {
+    state.loading = false;
+    state.refreshing = false;
+    renderNewsView();
+    scheduleNextPoll();
+  }
+}
+
+function removeModalDomOnly() {
+  const modal = document.getElementById("cv-dynamic-modal");
+  if (modal) modal.remove();
+  document.body.style.overflow = "";
+}
+
+window.closeNewsModal = function (options = {}) {
+  const { updateUrl = true } = options;
+  removeModalDomOnly();
+  if (updateUrl && window.location.search.includes("haber=")) {
+    try {
+      window.history.pushState({}, "", "/");
+    } catch {
+      window.location.href = "/";
+    }
+  }
+};
+
+window.openNewsModal = function (index, options = {}) {
+  const { pushUrl = true } = options;
+  const article = currentItems[index];
+  if (!article) return false;
+
+  removeModalDomOnly();
+
+  if (pushUrl) {
+    try {
+      window.history.pushState(
+        { articleId: article.id, index },
+        "",
+        buildArticleUrl(article, index),
+      );
+    } catch {
+      // yoksay
+    }
+  }
+
+  const overlay = document.createElement("div");
+  overlay.id = "cv-dynamic-modal";
+  overlay.style.cssText =
+    "position:fixed;inset:0;width:100vw;height:100vh;background:#fffefa;z-index:999999;display:flex;flex-direction:column;box-sizing:border-box;font-family:inherit;color:#1e2a27;";
+
+  const topBar = document.createElement("div");
+  topBar.style.cssText =
+    "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 24px;border-bottom:1px solid #dce0d7;border-top:4px solid #d98c42;background:#f4f3ec;flex-shrink:0;";
+  topBar.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;font-weight:800;color:#244c45;">
+      <span style="background:#e8ebe2;padding:4px 10px;border-radius:2px;">${escapeHtml(article.category || "Gündem")}</span>
+      <span style="color:#71807a;font-weight:500;">◷ ${escapeHtml(formatDate(article.publishedAt))}</span>
+    </div>
+    <button type="button" onclick="window.closeNewsModal()" style="padding:8px 14px;background:#244c45;color:#fffefa;border:none;border-radius:2px;font-weight:800;font-size:12px;cursor:pointer;">✕ Kapat</button>
+  `;
+
+  const scrollArea = document.createElement("div");
+  scrollArea.style.cssText = "flex:1;overflow-y:auto;padding:28px 24px 48px;";
+
+  const inner = document.createElement("div");
+  inner.style.cssText = "max-width:920px;margin:0 auto;";
+
+  const fallbackSummary = article.summary || "";
+
+  inner.innerHTML = `
+    <h1 style="margin:0 0 20px;color:#244c45;font-size:28px;line-height:1.3;font-weight:800;">${escapeHtml(article.title)}</h1>
+    <div id="cv-article-body"><p style="color:#71807a;font-size:15px;">Haber içeriği yükleniyor...</p></div>
+  `;
+
+  const bottomBar = document.createElement("div");
+  bottomBar.style.cssText =
+    "max-width:920px;margin:28px auto 0;padding-top:18px;border-top:1px solid #dce0d7;display:flex;justify-content:flex-end;";
+  if (article.url) {
+    const safeUrl = safeHref(article.url);
+    if (safeUrl !== "#") {
+      bottomBar.innerHTML = `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Kaynak" style="display:block;width:1px;height:1px;padding:0;margin:0;overflow:hidden;font-size:0;line-height:0;background:#244c45;"></a>`;
+    }
+  }
+
+  scrollArea.appendChild(inner);
+  if (bottomBar.innerHTML) {
+    scrollArea.appendChild(bottomBar);
+  }
+  overlay.appendChild(topBar);
+  overlay.appendChild(scrollArea);
+  document.body.appendChild(overlay);
+  document.body.style.overflow = "hidden";
+
+  if (article.url) {
+    fetch(`/api/article?url=${encodeURIComponent(article.url)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("API yanıt vermedi"))))
+      .then((data) => {
+        const bodyEl = document.getElementById("cv-article-body");
+        if (!bodyEl || document.getElementById("cv-dynamic-modal") !== overlay) return;
+
+        const imagesHtml = Array.isArray(data.images)
+          ? data.images
+              .map((src) => {
+                const safeSrc = safeHref(src);
+                if (safeSrc === "#") return "";
+                return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(article.title)}" referrerpolicy="no-referrer" style="max-width:100%;width:auto;max-height:460px;object-fit:contain;border-radius:4px;margin:0 auto 20px;display:block;background:#f4f3ec;" onerror="this.style.display='none'" />`;
+              })
+              .join("")
+          : "";
+
+        const paragraphsHtml =
+          Array.isArray(data.paragraphs) && data.paragraphs.length
+            ? data.paragraphs
+                .map((p) => `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(p)}</p>`)
+                .join("")
+            : fallbackSummary
+              ? `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(fallbackSummary)}</p>`
+              : "";
+
+        bodyEl.innerHTML = imagesHtml + paragraphsHtml;
+      })
+      .catch(() => {
+        const bodyEl = document.getElementById("cv-article-body");
+        if (!bodyEl || document.getElementById("cv-dynamic-modal") !== overlay) return;
+        if (fallbackSummary) {
+          bodyEl.innerHTML = `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(fallbackSummary)}</p>`;
+        }
+      });
+  } else if (fallbackSummary) {
+    const bodyEl = document.getElementById("cv-article-body");
+    if (bodyEl) {
+      bodyEl.innerHTML = `<p style="margin:0 0 16px;color:#1e2a27;font-size:17px;line-height:1.85;">${escapeHtml(fallbackSummary)}</p>`;
+    }
+  }
+
+  return false;
+};
+
+window.addEventListener("popstate", () => {
+  const targetId = getArticleIdFromLocation();
+  if (!targetId) {
+    window.closeNewsModal({ updateUrl: false });
+    return;
+  }
+  const foundIdx = currentItems.findIndex(
+    (it, idx) =>
+      String(it.id) === targetId ||
+      getArticleSlug(it, idx) === targetId ||
+      getArticleSlug(it, idx).endsWith(`-${targetId}`),
+  );
+  if (foundIdx !== -1) {
+    window.openNewsModal(foundIdx, { pushUrl: false });
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    window.closeNewsModal();
+  }
+});
+
+el.refreshButton?.addEventListener("click", () => {
+  void loadNews({ force: true });
+});
+
+el.rescanButton?.addEventListener("click", () => {
+  void loadNews({ force: true });
+});
+
+el.retryButton?.addEventListener("click", () => {
+  void loadNews({ force: true });
+});
+
+pendingArticleId = getArticleIdFromLocation();
+
+countdownTimer = setInterval(() => {
+  if (el.updatedAt && state.updatedAt) {
+    el.updatedAt.textContent = formatRelative(state.updatedAt);
+  }
+}, 1000);
+
+renderNewsView();
+void loadNews({ force: false });

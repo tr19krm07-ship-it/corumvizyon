@@ -63,7 +63,13 @@
         <section class="news-section" id="haberler" aria-labelledby="news-title">
           <div class="section-heading">
             <div><div class="eyebrow section-eyebrow"><span class="eyebrow-line"></span> YERELDEN, ŞİMDİ</div><h2 id="news-title">Çorum haberleri</h2><p>Son 30 günden Çorum ve ilçeleriyle eşleşen başlıklar; en yeniler üstte.</p></div>
-            <button class="refresh-button" id="refresh-button" type="button"><span aria-hidden="true">⟳</span><span>Şimdi yenile</span></button>
+            <button class="refresh-button" id="refresh-button" type="button" aria-label="Şimdi yenile">
+              <svg class="refresh-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;flex-shrink:0;">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+              <span>Şimdi yenile</span>
+            </button>
           </div>
           <div class="error-banner" id="error-banner" role="status" hidden style="display:none!important"><span id="error-message"></span><button id="retry-button" type="button" style="display:none!important">Tekrar dene</button></div>
           <div class="loading-grid" id="loading-state" aria-label="Haberler yükleniyor"><div class="loading-lead"></div><div class="loading-side"><i></i><i></i><i></i></div></div>

@@ -534,3 +534,4 @@ main { width: min(1260px, calc(100% - 72px)); margin: 0 auto; display: flex; fle
 /* Bağımsız paket: fotoğraf gerektirmeyen yerel illüstrasyon */
 .hero-visual { background: linear-gradient(145deg, #779083 0%, #44665b 48%, #203f38 100%); }
 .city-art { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .72; }
+.hero-source, .lead-source, .card-source, .news-source, [class*="source"] { display: none !important; }
